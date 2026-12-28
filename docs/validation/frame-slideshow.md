@@ -74,8 +74,8 @@ settings, idle queues and disabled slideshows.
 
 ## Physical slideshow refreshes
 
-On December 28, we ran the physical checks twice over Wi-Fi, first in
-Chromium and then on the Pixel 9 Pro XL. Both clients used the same ARM
+On December 28, we tested both frames over Wi-Fi, first in Chromium
+and then on the Pixel 9 Pro XL. Both clients used the same ARM
 server build on both Pis. The Pixel ran the Android build from
 [`fe47641`](https://github.com/aortez/inky-soup/commit/fe4764155c01e0a2bf6e16c0ed79657a1d97949d)
 under the separate `.acceptance` package. The installed test APK had SHA-256
@@ -116,14 +116,21 @@ The Pixel also passed two checks after the physical refreshes.
   showed 25 and stayed read-only until Resume editing. Removing the tag
   left the frame's saved brightness unchanged.
 
-After each run, we stopped the temporary servers and ran
+### Visual check and restoration
+
+For a separate visual check, we used `inky-cli tag` to add `favorite` to
+the same test cards. Both frames refreshed automatically. We stopped the
+temporary servers and left the cards on screen until the owner confirmed
+they looked correct. Each card showed SLIDESHOW, color bars, TOP and BOTTOM
+labels and the frame size (SMALL or LARGE).
+
+After each run, we restored the original displays with
 `inky-cli rescue restore --wait` against each installed service.
-All restore jobs completed. SHA-256 checks
-of the live image, settings and recovery files matched the pre-test values
-on both devices. Both queues were idle and all 20 original photos were ready.
+All restore jobs completed. SHA-256 checks of the live image, settings and
+recovery files matched the pre-test values on both devices. Both queues
+were idle and all 20 original photos were ready.
 We removed the temporary APK and verified the original signed APK's hash.
-These checks confirm the driver and job results. Visual inspection of the
-cards, a signed rollout and an internet outage remain separate checks.
+A signed rollout and an internet outage remain separate checks.
 
 ## Automated checks
 
