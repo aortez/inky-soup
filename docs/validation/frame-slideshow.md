@@ -74,12 +74,17 @@ settings, idle queues and disabled slideshows.
 
 ## Physical slideshow refreshes
 
-On December 28, the updated web app ran in Chromium against the same ARM
-build on both Pis. The Pixel was unavailable for this second run. Each
-temporary server used a fresh gallery with a single unstarred color card
+On December 28, we ran the physical checks twice over Wi-Fi, first in
+Chromium and then on the Pixel 9 Pro XL. Both clients used the same ARM
+server build on both Pis. The Pixel ran the Android build from
+[`fe47641`](https://github.com/aortez/inky-soup/commit/fe4764155c01e0a2bf6e16c0ed79657a1d97949d)
+under the separate `.acceptance` package. The installed test APK had SHA-256
+`1154bc8c5a0f1d3778a3b727a8a34be43bec49f1e5bf5de9ce160427e4b7487d`.
+
+Each run used a fresh temporary gallery with a single unstarred color card
 uploaded with `inky-cli upload --prepared`. The display command checked the
 card's SHA-256 and mounting rotation and allowed one invocation of the
-installed display driver.
+installed display driver per run.
 
 With each temporary server stopped, we set its private schedule to an
 overdue interval and selected `favorite`. After restarting, we confirmed
@@ -87,20 +92,36 @@ overdue interval and selected `favorite`. After restarting, we confirmed
 The first timing measures when the test observed the automatic job after
 the app showed the star. The second measures the display job itself.
 
-| Panel | Job observed after star | Display duration | Rotation |
-| --- | ---: | ---: | ---: |
-| 5.7-inch | 459 ms | 38.1 s | 0° |
-| 13.3-inch | 964 ms | 43.6 s | 180° |
+| Client | Panel | Job observed after star | Display duration | Rotation |
+| --- | --- | ---: | ---: | ---: |
+| Chromium | 5.7-inch | 459 ms | 38.1 s | 0° |
+| Chromium | 13.3-inch | 964 ms | 43.6 s | 180° |
+| Pixel | 5.7-inch | 809 ms | 36.5 s | 0° |
+| Pixel | 13.3-inch | 838 ms | 42.6 s | 180° |
 
 On each frame, Settings showed the busy display. We turned off the schedule
 and confirmed the job was still flashing. Each server completed one
-`automatic` job, recorded the card as its last rotated photo and kept
-the schedule off. The web app issued no manual `POST /flash`.
+`automatic` job per run, recorded the card as its last rotated photo and kept
+the schedule off. Neither client issued a manual `POST /flash`.
 
-After stopping the temporary servers, we ran `inky-cli rescue restore --wait`
-against each installed service. Both restore jobs completed. SHA-256 checks
+The Pixel also passed two checks after the physical refreshes.
+
+- On the large frame, the CLI changed the interval from 24 to 12 hours
+  and enabled the schedule while the phone showed an unsaved 168. A poll
+  picked up the change after 29.6 seconds and kept the typed value.
+  Returning the field to 24 and leaving it showed the frame's current
+  12 hours. The phone then stopped the schedule.
+- On the small frame, the phone added a custom tag and adjusted brightness
+  to 25. After Finish editing and a forced app restart, the draft still
+  showed 25 and stayed read-only until Resume editing. Removing the tag
+  left the frame's saved brightness unchanged.
+
+After each run, we stopped the temporary servers and ran
+`inky-cli rescue restore --wait` against each installed service.
+All restore jobs completed. SHA-256 checks
 of the live image, settings and recovery files matched the pre-test values
 on both devices. Both queues were idle and all 20 original photos were ready.
+We removed the temporary APK and verified the original signed APK's hash.
 These checks confirm the driver and job results. Visual inspection of the
 cards, a signed rollout and an internet outage remain separate checks.
 
