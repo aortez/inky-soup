@@ -5,6 +5,12 @@ export function slideshowSupported(status) {
   return Array.isArray(status?.settings?.rotation_tags);
 }
 
+// A failed first read leaves the version unknown. In that case a photo's own
+// tags are enough to offer tagging. An explicit older response takes priority.
+export function canShowTags(slideshow) {
+  return slideshowSupported(slideshow?.status) || Boolean(slideshow?.error && slideshow.status === undefined);
+}
+
 // Older frames don't have tags. Treat broken replies from a tag-aware frame
 // as a read failure so they can't replace a working schedule.
 export function validateSlideshow(status) {

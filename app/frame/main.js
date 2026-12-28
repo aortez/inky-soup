@@ -8,7 +8,7 @@ import {normalizeAddress, validateConfig} from './services/frame-client.js';
 import {saveDraft, readDraft} from './services/drafts.js';
 import {watchAppUpdates} from './services/app-updates.js';
 import {installedApp} from './services/native-updates.js';
-import {activity, controls, showView, renderPreview, renderTags} from './ui/render.js';
+import {activity, controls, showView, renderPreview, renderSlideshow, renderTags} from './ui/render.js';
 import {acquireEditLock, finishEditing, retryEditLock} from './ui/edit-lock.js';
 import {useDraft, prepare, adjustDraft, choosePreviewProfile} from './ui/editor.js';
 import {refreshGallery, importPhotos, regenerateGallery, runImports, chooseFiles, resumePhotoImport} from './ui/gallery.js';
@@ -40,9 +40,21 @@ el['refresh-slideshow'].addEventListener('click', () => {
   el['slideshow-message'].textContent = '';
   void refreshSlideshow();
 });
-el['slideshow-enabled'].addEventListener('change', enableSlideshow);
+el['slideshow-enabled'].addEventListener('change', async () => {
+  // A job that finishes while Stop is saving can't start its gallery rebuild
+  // until the settings request releases the app's busy state.
+  const job = state.job;
+  await enableSlideshow();
+  if (job && !state.job && state.connected) await regenerateGallery();
+});
 el['slideshow-interval'].addEventListener('input', () => {state.slideshowIntervalDirty = true;});
-el['slideshow-interval'].addEventListener('blur', () => {state.slideshowIntervalDirty = false;});
+el['slideshow-interval'].addEventListener('blur', () => {
+  // Reverting to the original value fires no change event. Show any newer
+  // interval received by a poll while the field was being edited.
+  if (!state.slideshowIntervalDirty) return;
+  state.slideshowIntervalDirty = false;
+  renderSlideshow(true);
+});
 el['slideshow-interval'].addEventListener('change', changeSlideshowInterval);
 el['slideshow-all'].addEventListener('change', showAllPhotos);
 el['slideshow-tags'].addEventListener('change', chooseSlideshowTags);

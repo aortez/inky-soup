@@ -1,7 +1,7 @@
 import {elements as el} from '../core/dom.js';
 import {state} from '../core/state.js';
 import {allowed, begin, end} from '../core/operations.js';
-import {slideshowSupported, validateSlideshow} from '../core/slideshow.js';
+import {canShowTags, slideshowSupported, validateSlideshow} from '../core/slideshow.js';
 import {request, jsonPost} from '../services/frame-client.js';
 import {controls, renderSlideshow, renderTags} from './render.js';
 
@@ -38,8 +38,9 @@ export async function refreshSlideshow() {
     else {status = previous; error = `Could not read slideshow status. ${failure.message}`;}
   }
   if (generation !== state.slideshowGeneration || state.frame !== frame || !state.connected) return;
+  const wasShowingTags = canShowTags(state.slideshow);
   state.slideshow = {status, error};
-  if (slideshowSupported(previous) !== slideshowSupported(status)) renderTags();
+  if (wasShowingTags !== canShowTags(state.slideshow)) renderTags();
   renderSlideshow(true);
   watchSlideshow();
 }

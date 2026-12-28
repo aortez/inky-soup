@@ -3,7 +3,7 @@ import {fixturePhoto} from './helpers/photo.js';
 
 const base = 'http://192.168.50.2:8000';
 const config = {model: 'impression-5.7', width: 600, height: 448, physical_width: 600, physical_height: 448,
-  thumb_width: 150, thumb_height: 112, rotation_revision: 0};
+  thumb_width: 150, thumb_height: 112, rotation_revision: 0, orientation_test_supported:true};
 
 async function openPhoto(page) {
   await page.locator('#gallery-tab').click(); await page.getByRole('button',{name:'saved.png',exact:true}).click();
@@ -67,8 +67,15 @@ async function tagFrame(page, options = {}) {
     else if (path === '/api/display-config') result = config;
     else if (path === '/api/images') {
       result = structuredClone(images);
-      if (frame.holdGallery) {const hold = frame.holdGallery; frame.holdGallery = null; await hold();}
+      if (frame.holdGallery) {
+        const hold = frame.holdGallery; frame.holdGallery = null;
+        if (await hold() === 'fail') return fail('Old gallery failed');
+      }
     } else if (path === '/api/lock-image') {
+      if (body.refresh_only && frame.holdRenewal) {
+        await frame.holdRenewal();
+        return fail('Renewal failed');
+      }
       frame.locked = !frame.denyLock;
       result = {locked:frame.locked};
     } else if (path === '/api/unlock-image') frame.locked = false;
@@ -85,12 +92,16 @@ async function tagFrame(page, options = {}) {
       if (frame.loseTagResponse) return fail('Response lost after saving');
       result = {success:true, filename:image.filename, tags:image.tags};
     } else if (path === '/api/settings/slideshow') {
+      if (frame.holdSave) await frame.holdSave();
       if (frame.failSave) return fail('Storage is full');
       Object.assign(settings, body);
       if (frame.loseSaveResponse) return fail('Could not confirm save');
       result = {success:true, settings};
-    } else if (path === '/flash') result = {success:true, job_id:1};
-    else if (path === '/api/flash/status/1') result = {filename:'saved.png', created_at:100, status:'Flashing'};
+    } else if (path === '/flash' || path === '/api/flash-test-card') result = {success:true, job_id:1};
+    else if (path === '/api/flash/status/1') {
+      if (frame.failJob) return fail('Frame unreachable', 503);
+      result = {filename:'saved.png', created_at:100, status:frame.jobStatus || 'Flashing'};
+    }
     else if (!path.startsWith('/api/upload-')) throw new Error(`Unexpected frame request ${path}`);
     return route.fulfill({json:result});
   };
@@ -271,6 +282,55 @@ test('Finish editing releases the pause and keeps the local draft through a rest
   expect(frame.requests.some(r => r.path.startsWith('/api/upload-') || r.path === '/flash')).toBe(false);
 });
 
+test('an unavailable first status still allows tagging photos that report tags', async ({page}) => {
+  const frame = await tagFrame(page, {failStatus:true});
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-status')).toContainText('Could not read slideshow status');
+  await expect(page.locator('#slideshow-controls')).toBeHidden();
+  await openPhoto(page);
+  await page.locator('#favorite').click();
+  await expect(page.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#gallery-tab').click();
+  await page.locator('#gallery-filter').selectOption('favorite');
+  await expect(star(page, 'saved.png')).toHaveAttribute('aria-pressed', 'true');
+  frame.failStatus = false; frame.older = 'tags';
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-status')).toContainText('Update your frame');
+  await page.locator('#gallery-tab').click();
+  await expect(page.locator('#gallery .star:visible')).toHaveCount(0);
+});
+
+test('a late renewal error cannot overwrite a tag lock refusal', async ({page}) => {
+  await page.clock.install();
+  const frame = await tagFrame(page); await openPhoto(page);
+  let release;
+  frame.holdRenewal = () => new Promise(resolve => {release = resolve;});
+  await page.clock.fastForward(11000);
+  await expect.poll(() => Boolean(release)).toBe(true);
+  frame.refusal = 'Another editor has this photo open';
+  await page.locator('#favorite').click();
+  await expect(page.locator('#tag-status')).toHaveText(frame.refusal);
+  const response = page.waitForResponse(r => r.url().endsWith('/api/lock-image'));
+  release(); await (await response).finished();
+  await page.clock.fastForward(11000);
+  await expect(page.locator('#lock-status')).toContainText('Read only. Another editor');
+  await expect(page.locator('#favorite')).toBeDisabled();
+  expect(frame.calls('/api/lock-image')).toHaveLength(2);
+});
+
+test('a disconnected orientation job clears the finished draft notice', async ({page}) => {
+  await tagFrame(page, {failJob:true}); await openPhoto(page);
+  await page.locator('#finish-editing').click();
+  await expect(page.locator('#lock-status')).toContainText('Editing finished');
+  await page.locator('#settings-tab').click();
+  await page.locator('#test-orientation').click();
+  await expect(page.locator('#test-activity-title')).toHaveText('Refresh status unavailable');
+  // A failed job poll disconnects Android. The website waits for the browser's offline event.
+  if (!test.info().project.metadata.android) await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await page.locator('#choose-tab').click();
+  await expect(page.locator('#lock-notice')).toBeHidden();
+});
+
 test('uncertain tag changes reconcile without replaying writes, even after a concurrent edit', async ({page}) => {
   const frame = await tagFrame(page); await openPhoto(page);
   frame.images[1].tags = ['garden']; frame.refusal = 'Another editor has this photo open';
@@ -305,6 +365,10 @@ test('polling keeps partial interval input, patches just the changed field and s
   await page.clock.fastForward(31000);
   await expect(page.locator('#slideshow-enabled')).toBeChecked();
   await expect(interval).toHaveValue('168');
+  await interval.fill('23'); await interval.press('Tab');
+  await expect(interval).toHaveValue('9');
+  expect(frame.calls('/api/settings/slideshow')).toHaveLength(0);
+  await interval.fill('168');
   await interval.press('Tab'); await expect(interval).toBeEnabled();
   await expect.poll(() => frame.settings.rotation_interval_hours).toBe(168);
   for (const hours of ['0', '169', '1.5']) {
@@ -312,10 +376,24 @@ test('polling keeps partial interval input, patches just the changed field and s
     await expect(interval).toHaveValue('168');
   }
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_interval_hours:168}]);
-  if (test.info().project.metadata.android) await page.evaluate(() => window.setActive(false));
-  else await page.locator('#gallery-tab').click();
+  const setActive = active => page.evaluate(visible => {
+    if (window.setActive) return window.setActive(visible);
+    Object.defineProperty(document, 'hidden', {value: !visible, configurable:true});
+  }, active);
+  await setActive(false);
   const before = reads();
   await page.clock.fastForward(61000); expect(reads()).toBe(before);
+  frame.settings.rotation_interval_hours = 7;
+  await setActive(true);
+  // The native app rechecks the frame on resume. Wait for its new status
+  // before advancing the next poll's clock.
+  if (test.info().project.metadata.android) await expect(interval).toHaveValue('7');
+  frame.settings.rotation_interval_hours = 6;
+  await page.clock.fastForward(31000);
+  await expect(interval).toHaveValue('6');
+  await page.locator('#gallery-tab').click();
+  const after = reads();
+  await page.clock.fastForward(31000); expect(reads()).toBe(after);
 });
 
 test('a rejected save, a lost response and a status outage all recover without a reconnect', async ({page}) => {
@@ -349,11 +427,39 @@ test('only stopping is available during a tracked display refresh and does not c
   for (const id of ['slideshow-interval', 'slideshow-all']) await expect(page.locator(`#${id}`)).toBeDisabled();
   await enabled.uncheck();
   await expect(page.locator('#slideshow-status')).toContainText('The slideshow is off.');
+  await expect(page.locator('#slideshow-status')).not.toContainText('Turning off the schedule');
   await expect(enabled).toBeDisabled();
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:false}]);
   expect(frame.calls('/flash')).toHaveLength(1);
   await page.locator('#choose-tab').click();
   await expect(page.locator('#activity-title')).toContainText('Refreshing');
+});
+
+test('a job finishing during a stop request still rebuilds pending photos once', async ({page}) => {
+  await page.clock.install();
+  const frame = await tagFrame(page);
+  frame.settings.rotation_enabled = true;
+  await openPhoto(page); await page.locator('#send').click();
+  await expect(page.locator('#activity-title')).toContainText('Refreshing');
+  await page.locator('#settings-tab').click();
+  const enabled = page.locator('#slideshow-enabled');
+  await expect(enabled).toBeChecked();
+  let release;
+  frame.holdSave = () => new Promise(resolve => {release = resolve;});
+  await enabled.uncheck();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  frame.images[0].needs_processing = true;
+  frame.jobStatus = 'Completed';
+  const reads = frame.calls('/api/slideshow').length;
+  await page.clock.fastForward(2500);
+  await expect.poll(() => frame.calls('/api/slideshow').length).toBeGreaterThan(reads);
+  expect(frame.calls('/api/upload-dithered')).toHaveLength(1);
+  release();
+  await expect.poll(() => frame.calls('/api/upload-dithered').length).toBe(2);
+  await expect(enabled).toBeEnabled();
+  await expect(enabled).not.toBeChecked();
+  expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:false}]);
+  expect(frame.calls('/flash')).toHaveLength(1);
 });
 
 test('a late status from before reconnect cannot replace the new settings', async ({page}) => {
@@ -371,6 +477,24 @@ test('a late status from before reconnect cannot replace the new settings', asyn
   release(); await (await response).finished();
   await expect(page.locator('#slideshow-interval')).toHaveValue('12');
 });
+
+for (const outcome of ['success', 'fail']) {
+  test(`a late gallery response after reconnect is ignored on ${outcome}`, async ({page}) => {
+    const frame = await tagFrame(page);
+    let release;
+    frame.holdGallery = () => new Promise(resolve => {release = resolve;});
+    await page.locator('#gallery-tab').click(); await page.locator('#refresh-gallery').click();
+    await expect.poll(() => Boolean(release)).toBe(true);
+    frame.images[1].tags.push('favorite');
+    await page.locator('#connection > summary').click(); await page.locator('#connect').click();
+    await expect(star(page,'saved.png')).toHaveAttribute('aria-pressed','true');
+    const response = page.waitForResponse(r => r.url().endsWith('/api/images'));
+    release(outcome); await (await response).finished();
+    await page.locator('#gallery-filter').selectOption('favorite');
+    await expect(page.locator('#gallery .gallery-item:visible')).toHaveCount(2);
+    await expect(page.locator('#gallery-status')).toHaveText('');
+  });
+}
 
 test('a late gallery response cannot undo a confirmed tag change', async ({page}) => {
   const frame = await tagFrame(page); await openPhoto(page);

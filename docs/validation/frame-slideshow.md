@@ -1,5 +1,7 @@
 # Tags and slideshow controls on the Pixel and both frames
 
+## Pixel checks with simulated refreshes
+
 On December 28, 2026, the shared Frame app passed the
 [#33](https://github.com/aortez/inky-soup/issues/33) checks below. The Pixel
 used the native Android transport over Wi-Fi. Both Pis ran the candidate Rust
@@ -14,7 +16,7 @@ and Settings came from the debug WebView. The gallery came from Android screen
 capture after a WebView screenshot timed out. The check continued with the
 same saved draft and test server.
 
-## Equipment and isolation
+### Equipment and isolation
 
 | Frame | Panel and mounting | Live library | Automatic job observed after the tag command returned |
 | --- | --- | ---: | ---: |
@@ -38,7 +40,7 @@ same saved draft and test server.
   into its test settings. Rescue was disabled with `INKY_SOUP_RESCUE=0` and
   `INKY_SOUP_DISPLAY_COMMAND` pointed at the test script.
 
-## Checks on each Pi
+### Checks on each Pi
 
 1. Save a color-bar PNG from the phone. Verify one ready photo, star it, add
    two tags and remove one. Set brightness to 25 without saving again.
@@ -68,8 +70,39 @@ and saved that field without reverting the remotely enabled slideshow.
 The test APK and temporary servers and data were removed. The signed
 [0.2.3 APK](android-release-0.2.3.md) retained its published SHA-256. Both
 live services remained active with their original gallery counts, mount
-settings, idle queues and disabled slideshows. A signed rollout, an internet
-outage and physical slideshow refreshes remain separate checks.
+settings, idle queues and disabled slideshows.
+
+## Physical slideshow refreshes
+
+On December 28, the updated web app ran in Chromium against the same ARM
+build on both Pis. The Pixel was unavailable for this second run. Each
+temporary server used a fresh gallery with a single unstarred color card
+uploaded with `inky-cli upload --prepared`. The display command checked the
+card's SHA-256 and mounting rotation and allowed one invocation of the
+installed display driver.
+
+With each temporary server stopped, we set its private schedule to an
+overdue interval and selected `favorite`. After restarting, we confirmed
+`no_matching_photos` and an idle queue, then starred the card in the gallery.
+The first timing measures when the test observed the automatic job after
+the app showed the star. The second measures the display job itself.
+
+| Panel | Job observed after star | Display duration | Rotation |
+| --- | ---: | ---: | ---: |
+| 5.7-inch | 459 ms | 38.1 s | 0° |
+| 13.3-inch | 964 ms | 43.6 s | 180° |
+
+On each frame, Settings showed the busy display. We turned off the schedule
+and confirmed the job was still flashing. Each server completed one
+`automatic` job, recorded the card as its last rotated photo and kept
+the schedule off. The web app issued no manual `POST /flash`.
+
+After stopping the temporary servers, we ran `inky-cli rescue restore --wait`
+against each installed service. Both restore jobs completed. SHA-256 checks
+of the live image, settings and recovery files matched the pre-test values
+on both devices. Both queues were idle and all 20 original photos were ready.
+These checks confirm the driver and job results. Visual inspection of the
+cards, a signed rollout and an internet outage remain separate checks.
 
 ## Automated checks
 
@@ -90,11 +123,12 @@ cd android
 ```
 
 The server passed 39 Rust tests and 136 legacy JavaScript tests. The CLI
-passed 27, app units 79, web 67, PWA 8, Android browser 60 and Android
+passed 27, app units 79, web 73, PWA 8, Android browser 66 and Android
 Java 19. Android lint reported zero errors and eight warnings in unchanged
 files. The shared [slideshow suite](../../app/tests/frame-slideshow.spec.js)
 also covers delayed responses, failed draft storage, lost replies, status
-outages, old firmware and foreground polling.
+outages, old firmware, foreground polling and gallery regeneration if a job
+finishes during a request to stop the schedule.
 
 Vite intermittently logged worker script load errors during the full web
 suite. Three traced reruns of the rotation and reload test fetched both

@@ -41,12 +41,15 @@ export async function acquireEditLock() {
   const renew = async (refreshOnly) => {
     if (state.lock !== lock || lock.refreshing) return;
     lock.refreshing = true;
+    // A tag refusal may have revoked ownership while this renewal was in flight.
+    const current = () => state.lock === lock && (!refreshOnly || lock.owned);
     try {
       const result = await jsonPost(lock.base, '/api/lock-image', {filename: lock.filename, session_id: state.session, refresh_only: refreshOnly});
-      if (state.lock !== lock || (refreshOnly && !lock.owned)) return;
+      if (!current()) return;
       lock.owned = result.locked;
       showLock(lock, lock.owned ? 'Editing this photo. Your adjustments stay on this phone until you save.' : 'Read only: another editor has this photo, or your editing session expired.');
     } catch {
+      if (!current()) return;
       lock.owned = false;
       showLock(lock, 'Editing connection lost. Your draft is kept on this phone. Reconnect before saving.');
     } finally {lock.refreshing = false;}

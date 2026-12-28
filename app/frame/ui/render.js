@@ -4,7 +4,7 @@ import {state} from '../core/state.js';
 import {allowed} from '../core/operations.js';
 import {settingIds} from '../core/settings.js';
 import {FAVORITE, photoTags, knownTags} from '../core/tags.js';
-import {slideshowSupported, describeSlideshow} from '../core/slideshow.js';
+import {canShowTags, slideshowSupported, describeSlideshow} from '../core/slideshow.js';
 import {getPhoto} from '../services/frame-client.js';
 import {describeUpdate, updateBlockReason} from '../core/app-update.js';
 
@@ -90,7 +90,7 @@ export function controls() {
     el['lock-notice'].hidden = false; el['lock-notice'].dataset.readOnly = 'false';
     el['lock-status'].textContent = 'Editing finished. Your draft is kept on this phone.';
     el['retry-edit'].hidden = false;
-  }
+  } else if (!state.lock) el['lock-notice'].hidden = true;
   el['add-photos'].disabled = !can('import') || !state.connected;
   el['retry-imports'].disabled = !can('import') || !state.connected;
   el.orientation.disabled = !can('orientation') || !state.connected || !state.config?.orientation_supported;
@@ -146,7 +146,7 @@ function tagChip(tag) {
 
 // The gallery's stars and tag filter, and the tags of the photo being edited.
 export function renderTags() {
-  const supported = slideshowSupported(state.slideshow?.status);
+  const supported = canShowTags(state.slideshow);
   const images = new Map(state.images.map(image => [image.filename, image]));
   for (const item of el.gallery.children) showGalleryTags(item, images.get(item.dataset.filename), supported);
   const filters = supported ? knownTags(state.images, state.galleryTag ? [state.galleryTag] : []) : [];
@@ -199,7 +199,7 @@ export function renderSlideshow(values = false) {
   const message = !state.connected ? 'Connect your frame to set up its slideshow.'
     : !current ? 'Checking the slideshow…'
     : current.error || (supported ? describeSlideshow(current.status) : 'Update your frame software to use the slideshow and tags.');
-  const refreshing = state.job || current?.status?.paused_reason === 'display_busy';
+  const refreshing = current?.status?.settings?.rotation_enabled && (state.job || current.status.paused_reason === 'display_busy');
   el['slideshow-status'].textContent = state.connected && supported && refreshing && !current.error
     ? `${message} Turning off the schedule lets the current refresh finish.` : message;
   el['refresh-slideshow'].disabled = !state.connected || state.busy || state.connecting;
@@ -252,7 +252,7 @@ export async function renderGallery(select) {
       }
       const star = document.createElement('button'); star.className = 'star'; star.type = 'button';
       star.setAttribute('aria-label', `Favorite ${image.filename}`);
-      item.append(button, star); showGalleryTags(item, image, slideshowSupported(state.slideshow?.status));
+      item.append(button, star); showGalleryTags(item, image, canShowTags(state.slideshow));
       el.gallery.append(item);
       try {
         if (!image.thumb_ready) return;
