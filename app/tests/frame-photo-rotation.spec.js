@@ -266,7 +266,11 @@ test('orientation card tracks progress in Settings and leaves the photo draft an
   await expect(page.locator('#test-orientation')).toBeDisabled(); await expect(page.locator('#test-send-progress')).toBeVisible();
   await mkdir('docs/screenshots',{recursive:true});
   await page.screenshot({path:'docs/screenshots/frame-orientation-test-card.png',fullPage:true});
+  const slideshowReads = () => f.requests.filter(r=>r.path==='/api/slideshow').length;
+  const reads = slideshowReads();
   f.complete(); await expect(page.locator('#test-activity-title')).toHaveText('Orientation test card displayed.',{timeout:10000});
+  // A display restarts the slideshow's timer, so Settings reads its status again.
+  await expect.poll(slideshowReads).toBe(reads + 1);
   expect(f.requests.filter(r=>r.path==='/api/flash-test-card')).toHaveLength(1);
   expect(field(f.requests.find(r=>r.path==='/api/flash-test-card').body,'rotation_revision')).toBe('3');
   expect(f.requests.some(r=>r.path==='/upload'||r.path==='/flash')).toBe(false);

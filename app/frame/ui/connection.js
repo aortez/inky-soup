@@ -14,6 +14,14 @@ import {prepare} from './editor.js';
 import {selectPhoto, regenerateGallery, resumePhotoImport} from './gallery.js';
 import {pollJob, showJobUnavailable} from './jobs.js';
 import {syncOrientation} from './orientation.js';
+import {refreshSlideshow, resetSlideshow} from './slideshow.js';
+
+function resetGallery() {
+  state.galleryTag = '';
+  el['gallery-status'].textContent = '';
+  el['tag-input'].value = ''; el['tag-status'].textContent = '';
+  state.imports = []; renderImports();
+}
 
 export function renderFrames() {
   if (!androidApp) return;
@@ -37,7 +45,7 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
   if (state.job) rememberJob({...state.job});
   const releaseRemote = !androidApp && state.connected;
   begin(state, operation); controls();
-  state.connected = false; controls();
+  state.connected = false; resetSlideshow(); controls();
   el['frame-detail'].textContent = 'Connecting…';
   el['connection-status'].textContent = 'Finding your frame… Allow local-network access if prompted.';
   try {
@@ -67,7 +75,7 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
     }
     signal?.throwIfAborted();
     el.address.value = base;
-    if (state.frame?.base !== base || state.frame?.id !== identity?.id) {state.imports = []; renderImports();}
+    if (state.frame?.base !== base || state.frame?.id !== identity?.id) resetGallery();
     await rememberFrame({...identity, base, name: identity?.name || new URL(base).hostname.replace(/\.local$/, ''), config}, signal);
     if (androidApp && state.draft) {
       state.draft = draftForFrame(state.draft, state.frame);
@@ -88,6 +96,7 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
     } else if (previous?.base === base) rememberJob(previous);
     if (state.job) {if (state.job.kind === 'test-card') showView('settings'); void pollJob();}
     if (state.draft) {if (!deferReady && !state.job) await acquireEditLock(); prepare();}
+    void refreshSlideshow();
     if (!state.job && !deferReady) await regenerateGallery();
     return true;
   } catch (error) {
@@ -151,6 +160,7 @@ export async function selectFrame() {
     await registry.select(frame.id);
     await releaseEditLock();
     state.frame = frame; state.connected = false; state.images = [];
+    resetGallery(); resetSlideshow();
     state.config = frame.config || savedPreviewConfig(); el.address.value = frame.base;
     el['frame-name'].textContent = frame.name; el.forget.hidden = false;
     renderGallery(selectPhoto); syncOrientation();
@@ -194,7 +204,7 @@ export async function forgetFrame() {
     el.connection.open = true; el.connection.classList.remove('connected'); el.forget.hidden = true;
     el['frame-name'].textContent = 'Your frame'; el['frame-detail'].textContent = 'Connect once. Keep it close.';
     el['connection-status'].textContent = 'Frame forgotten. Your draft is still on this phone.';
-    state.imports = []; renderImports();
+    resetGallery(); resetSlideshow();
     renderFrames(); renderGallery(selectPhoto);
     if (androidApp) prepare();
   } catch (error) {el['connection-status'].textContent = error.message;}

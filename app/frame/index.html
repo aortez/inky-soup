@@ -48,7 +48,18 @@
         <div class="preview-caption"><span id="draft-name">Your next favorite view</span><span id="dimensions"></span></div>
         <p id="preview-status" class="status" role="status"></p>
         <div id="editor" hidden>
-          <div id="lock-notice" class="lock-notice" hidden><p id="lock-status" role="status"></p><button id="retry-edit" class="text-button" hidden>Try editing again</button></div>
+          <div id="lock-notice" class="lock-notice" hidden>
+            <p id="lock-status" role="status"></p>
+            <button id="finish-editing" class="text-button" hidden>Finish editing</button>
+            <button id="retry-edit" class="text-button" hidden>Try editing again</button>
+          </div>
+          <section id="photo-tags" class="photo-tags" hidden aria-labelledby="photo-tags-heading">
+            <div class="tags-heading"><div><strong id="photo-tags-heading">Tags</strong><small>Saved on the frame right away.</small></div><button id="favorite" class="star" type="button" aria-pressed="false" aria-label="Favorite">☆</button></div>
+            <ul id="tag-list" class="tag-list"></ul>
+            <form id="tag-form" class="tag-form"><input id="tag-input" type="text" list="tag-suggestions" aria-label="Tags to add" placeholder="Add tags, separated by commas" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"><button id="add-tag" class="secondary" type="submit">Add</button></form>
+            <datalist id="tag-suggestions"></datalist>
+            <p id="tag-status" class="status danger" role="status"></p>
+          </section>
           <div class="adjustments">
             <label>Photo rotation<select id="photo_rotation_degrees"><option value="0">Original · 0°</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">270° clockwise</option></select></label>
             <label>Composition<select id="fit"><option value="contain">Show whole photo</option><option value="cover">Fill the frame</option></select></label>
@@ -80,6 +91,7 @@
         <input id="import-photos" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
         <p id="gallery-status" class="status" role="status"></p>
         <section id="imports" class="imports" hidden aria-labelledby="import-heading"><strong id="import-heading">Adding photos</strong><p id="import-summary" role="status"></p><progress id="import-progress" max="1" value="0" aria-label="Photos saved"></progress><ul id="import-list"></ul><button id="retry-imports" class="secondary" hidden>Retry failed photos</button></section>
+        <label id="gallery-filter-label" class="gallery-filter" hidden>Show<select id="gallery-filter"><option value="">All photos</option></select></label>
         <p id="gallery-empty" class="gallery-empty">Connect your frame to see its photos.</p><div id="gallery" class="gallery"></div>
       </section>
       <section id="settings-panel" hidden aria-labelledby="settings-heading">
@@ -109,6 +121,23 @@
             <strong id="test-activity-title"></strong><p id="test-activity-detail"></p>
             <button id="test-retry-status" class="text-button" hidden>Check refresh status</button>
           </section>
+        </div>
+        <div id="slideshow-card" class="orientation-card">
+          <h2>Slideshow</h2>
+          <p>The frame changes photos even when this app is closed.</p>
+          <div id="slideshow-controls" class="slideshow-controls" hidden>
+            <label class="check"><input id="slideshow-enabled" type="checkbox"> Change photos on a schedule</label>
+            <label for="slideshow-interval">Hours between photos</label>
+            <input id="slideshow-interval" type="number" min="1" max="168" step="1" inputmode="numeric" required>
+            <fieldset><legend>Photos to show</legend>
+              <label class="check"><input id="slideshow-all" type="checkbox"> Every photo</label>
+              <p class="status">Or show photos with any selected tag.</p>
+              <div id="slideshow-tags" class="tag-choices"></div>
+            </fieldset>
+          </div>
+          <p id="slideshow-status" class="status" role="status">Connect your frame to set up its slideshow.</p>
+          <p id="slideshow-message" class="status danger" role="status"></p>
+          <button id="refresh-slideshow" class="text-button" disabled>Refresh status</button>
         </div>
         <div id="app-card" class="orientation-card" hidden>
           <h2>This app</h2>

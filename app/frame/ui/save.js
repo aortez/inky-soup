@@ -17,7 +17,7 @@ export async function storeCurrentPhoto(display) {
     const result = await savePhoto({base: state.frame.base, draft: state.draft, prepared: state.prepared,
       session: state.session, display, keepLock: true,
       onStored: async ({base, filename, ...saved}) => {
-        state.draft = {...state.draft, ...saved, sourceDeviceId: state.frame?.id, sourceFrame: base, sourceFilename: filename};
+        state.draft = {...state.draft, ...saved, editing_finished:false, sourceDeviceId: state.frame?.id, sourceFrame: base, sourceFilename: filename};
         await saveDraft(state.draft);
       },
       onProgress: message => {

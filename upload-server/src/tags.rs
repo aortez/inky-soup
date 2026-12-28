@@ -8,6 +8,7 @@ use crate::{
     config,
     image_locks::ImageLocksState,
     metadata,
+    slideshow::SlideshowState,
     storage::{self, StorageLock},
 };
 use rocket::{
@@ -108,6 +109,7 @@ pub async fn update_tags(
     request: Json<TagChange>,
     storage: &State<StorageLock>,
     locks: &State<ImageLocksState>,
+    slideshow: &State<SlideshowState>,
 ) -> TagResult {
     let filename = &request.filename;
     if crate::sanitize_filename(filename).as_ref() != Some(filename) || filename.contains('\0') {
@@ -143,6 +145,8 @@ pub async fn update_tags(
     meta.set_tags(tags);
     metadata::try_save_metadata(filename, &meta)
         .map_err(|error| failure(Status::InternalServerError, error))?;
+    // The photo may now be one the slideshow shows, so its next check scans again.
+    slideshow.lock().await.end_scan_wait();
     Ok(Json(
         json!({"success": true, "filename": filename, "tags": meta.tags()}),
     ))

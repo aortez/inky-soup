@@ -670,16 +670,16 @@ async fn check_scan_backoff(client: &Client) {
         tick(state, storage, queue, locks, due).await.unwrap()["paused_reason"],
         "needs_processing"
     );
-    // A prepared photo given the tag, which doesn't restart the timer, is found by
-    // the next scan a minute later.
+    // The scheduler waits to scan again, until a prepared photo is given the tag.
+    // The tag change doesn't restart the timer, but it ends the wait.
+    assert!(tick_skips_gallery(client, due + 1).await);
     change_tags(
         client,
         json!({"filename": "slideshow-a.png", "add": ["later"]}),
     )
     .await;
-    assert!(tick_skips_gallery(client, due + 59_999).await);
     std::env::set_var("INKY_SOUP_DISPLAY_COMMAND", "/bin/true");
-    tick(state, storage, queue, locks, due + 60_000).await;
+    assert!(tick(state, storage, queue, locks, due + 1).await.unwrap()["queued_job_id"].is_u64());
     assert!(flash_queue::process_next(queue, state).await);
     std::env::remove_var("INKY_SOUP_DISPLAY_COMMAND");
     assert_eq!(
@@ -687,7 +687,7 @@ async fn check_scan_backoff(client: &Client) {
         "slideshow-a.png"
     );
     // A due check that finds no matching photo, as on a frame with nothing tagged,
-    // waits too, and new settings end the wait.
+    // waits too, for a minute or until new settings.
     assert_eq!(
         configure(client, json!({"rotation_tags": ["unused"]})).await,
         Status::Ok
@@ -699,7 +699,8 @@ async fn check_scan_backoff(client: &Client) {
         tick(state, storage, queue, locks, due).await.unwrap()["paused_reason"],
         "no_matching_photos"
     );
-    assert!(tick_skips_gallery(client, due + 1).await);
+    assert!(tick_skips_gallery(client, due + 59_999).await);
+    assert!(!tick_skips_gallery(client, due + 60_000).await);
     assert_eq!(
         configure(client, json!({"rotation_tags": [tags::FAVORITE]})).await,
         Status::Ok

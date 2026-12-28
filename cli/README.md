@@ -350,8 +350,8 @@ filename order, wrapping at the end. `slideshow all` shows every photo instead, 
 `slideshow tags` with no tags switches back to the ones chosen before. Photos that
 need processing are skipped: use the app to save them, or upload a prepared image
 with `upload --prepared`. While the slideshow is due but has nothing ready, the
-frame looks again once a minute, or as soon as its settings change, so a prepared
-photo given one of its tags can take a minute to appear.
+frame looks again once a minute, or as soon as its settings or a photo's tags
+change.
 Processing remains on the client. An active edit lock on **any** photo pauses
 automatic submission, as does a busy flash queue. Stop prevents future automatic
 jobs; a job already queued finishes. Manual `flash` works for any photo and
@@ -372,8 +372,8 @@ The interval starts again after a successful display job or a complete saved
 photo (cache, thumbnail, then dithered upload). Uploading just an original,
 changing a photo's angle without saving its rebuilt pixels, partial uploads,
 tag changes, and failed jobs do not reset it. The scheduler's anchor and
-last successfully rotated filename survive server restarts. Android/web controls
-for these settings are follow-up work in issue #33.
+last successfully rotated filename survive server restarts. The [Frame app](../app/README.md#tags-and-slideshows)
+offers these controls in **Settings → Slideshow** and tags in its editor and gallery.
 
 ## Identity and local discovery
 

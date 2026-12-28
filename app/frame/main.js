@@ -8,13 +8,15 @@ import {normalizeAddress, validateConfig} from './services/frame-client.js';
 import {saveDraft, readDraft} from './services/drafts.js';
 import {watchAppUpdates} from './services/app-updates.js';
 import {installedApp} from './services/native-updates.js';
-import {activity, controls, showView, renderPreview} from './ui/render.js';
-import {acquireEditLock, retryEditLock} from './ui/edit-lock.js';
+import {activity, controls, showView, renderPreview, renderTags} from './ui/render.js';
+import {acquireEditLock, finishEditing, retryEditLock} from './ui/edit-lock.js';
 import {useDraft, prepare, adjustDraft, choosePreviewProfile} from './ui/editor.js';
 import {refreshGallery, importPhotos, regenerateGallery, runImports, chooseFiles, resumePhotoImport} from './ui/gallery.js';
 import {pollJob} from './ui/jobs.js';
 import {storeCurrentPhoto, deleteCurrentPhoto} from './ui/save.js';
 import {syncOrientation, previewOrientation, changeOrientation, testOrientation} from './ui/orientation.js';
+import {toggleEditedFavorite, addTags, removeTag, toggleGalleryFavorite} from './ui/tags.js';
+import {refreshSlideshow, enableSlideshow, changeSlideshowInterval, showAllPhotos, chooseSlideshowTags} from './ui/slideshow.js';
 import {renderFrames, connectFrame, reconnect, checkConnection, connectOnline, markOffline, selectFrame, findNearbyFrames, forgetFrame} from './ui/connection.js';
 import {checkForUpdates, startDownload, startInstall, applyUpdate} from './ui/updates.js';
 
@@ -33,7 +35,22 @@ for (const id of settingIds) el[id].addEventListener('change', () => adjustDraft
 for (const id of ['saturation', 'brightness', 'contrast']) el[id].addEventListener('input', () => {el[`${id}-value`].value = el[id].value;});
 el.send.addEventListener('click', () => storeCurrentPhoto(true));
 el.save.addEventListener('click', () => storeCurrentPhoto(false));
-el['settings-tab'].addEventListener('click', () => showView('settings'));
+el['settings-tab'].addEventListener('click', () => {showView('settings'); void refreshSlideshow();});
+el['refresh-slideshow'].addEventListener('click', () => {
+  el['slideshow-message'].textContent = '';
+  void refreshSlideshow();
+});
+el['slideshow-enabled'].addEventListener('change', enableSlideshow);
+el['slideshow-interval'].addEventListener('input', () => {state.slideshowIntervalDirty = true;});
+el['slideshow-interval'].addEventListener('blur', () => {state.slideshowIntervalDirty = false;});
+el['slideshow-interval'].addEventListener('change', changeSlideshowInterval);
+el['slideshow-all'].addEventListener('change', showAllPhotos);
+el['slideshow-tags'].addEventListener('change', chooseSlideshowTags);
+el.favorite.addEventListener('click', toggleEditedFavorite);
+el['tag-form'].addEventListener('submit', event => {event.preventDefault(); addTags();});
+el['tag-list'].addEventListener('click', event => {const button = event.target.closest('button'); if (button) removeTag(button);});
+el.gallery.addEventListener('click', event => {const star = event.target.closest('.star'); if (star) toggleGalleryFavorite(star);});
+el['gallery-filter'].addEventListener('change', () => {state.galleryTag = el['gallery-filter'].value; renderTags();});
 for (const id of ['preview-model', 'preview-layout']) el[id].addEventListener('change', choosePreviewProfile);
 el.orientation.addEventListener('change', previewOrientation);
 el['save-orientation'].addEventListener('click', changeOrientation);
@@ -42,6 +59,7 @@ el['test-retry-status'].addEventListener('click', () => androidApp ? reconnect()
 el['preview-before'].addEventListener('click', () => {state.previewMode = 'before'; renderPreview();});
 el['preview-display'].addEventListener('click', () => {state.previewMode = 'display'; renderPreview();});
 el['retry-edit'].addEventListener('click', retryEditLock);
+el['finish-editing'].addEventListener('click', finishEditing);
 el['add-photos'].addEventListener('click', () => el['import-photos'].click());
 el['import-photos'].addEventListener('change', async () => {
   const files = [...el['import-photos'].files]; el['import-photos'].value = '';

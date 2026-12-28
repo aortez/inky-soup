@@ -77,7 +77,7 @@ test('fresh Android app selects a distinct frame and opens editor only after API
   await expect(page.locator('#setup-status')).toHaveText('Your frame is connected and ready for photos.');
   await expect(page.locator('#setup-password')).toHaveValue(''); await expect(page.locator('#setup-ssid')).toHaveValue('');
   expect(await page.evaluate(() => window.bleWrites[0].device)).toBe('AA:11:22:33:44:55');
-  expect(await page.evaluate(() => window.apiCalls)).toEqual(['/api/device','/api/display-config','/api/images','/api/device']);
+  expect(await page.evaluate(() => window.apiCalls)).toEqual(['/api/device','/api/display-config','/api/images','/api/device','/api/slideshow']);
   const bytes = await page.evaluate(() => Array.from(atob(window.bleWrites[0].data), c => c.charCodeAt(0)));
   expect(bytes.length).toBe(101);
   await page.locator('#setup-done').click(); await expect(page.locator('#setup-dialog')).not.toBeVisible();

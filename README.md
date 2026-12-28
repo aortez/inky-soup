@@ -7,6 +7,12 @@ Upload photos, choose how they fit the screen, adjust color and dithering, and
 send the result to the display. The browser performs image processing; the Pi
 stores originals and derived images and runs the display update queue.
 
+If your frame supports tags, you can schedule a slideshow in the
+[Frame app](app/README.md#tags-and-slideshows) or the
+[CLI](cli/README.md#tags-and-automatic-rotation). Star a photo to add it to the
+default slideshow, choose other tags, or include every photo. Use **Finish
+editing** in the app to keep your local draft and let the slideshow resume.
+
 ![Web app](inky-soup-uploader.png)
 ![Example display build](inky-soup-display.jpg)
 
@@ -83,6 +89,7 @@ and physical display checks are separate validation steps.
 
 ## Project layout
 
+- [`app/`](app/README.md) contains the shared web and Android Frame app.
 - `cli/`: local Rust client for USB/WiFi control and automation.
 - `upload-server/`: Rust/Rocket server, browser JavaScript, templates, and tests.
 - `update-image.py`: display update script; the packaged copy lives under
@@ -96,8 +103,6 @@ and physical display checks are separate validation steps.
 
 - [Android Frame app prototype (#18)](https://github.com/aortez/inky-soup/issues/18):
   hardware acceptance of the assembled app (#25) and retirement of the legacy Pi UI (#26).
-- [Favorites and slideshow controls in the shared Frame app (#33)](https://github.com/aortez/inky-soup/issues/33);
-  the backend and CLI shipped with #4.
 
 These features are separate from the current manual photo-display workflow.
 

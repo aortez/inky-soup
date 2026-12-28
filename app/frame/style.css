@@ -504,7 +504,8 @@ h1 {
   gap: 14px;
 }
 
-.gallery button {
+.gallery-photo {
+  width: 100%;
   padding: 7px;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -522,7 +523,7 @@ h1 {
   border-radius: 6px;
 }
 
-.gallery span {
+.gallery-photo span {
   display: block;
   font-size: 11px;
   overflow: hidden;
@@ -636,3 +637,30 @@ dialog p { font-size: 14px; overflow-wrap: anywhere; }
 .setup-show input { width: auto; }
 #setup-help button { margin-block: .3rem; }
 #setup-dialog .dialog-actions { margin-top: 1.2rem; }
+
+/* Tags change on the frame right away. The star is the built-in favorite tag. */
+.photo-tags { margin-bottom: 20px; font-size: 13px; }
+.tags-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tags-heading small { margin-top: 3px; font-size: 11px; }
+.star { width: 44px; height: 44px; min-height: 0; flex-shrink: 0; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--paper); color: var(--green); font-size: 22px; font-weight: 400; line-height: 1; }
+.star[aria-pressed=true] { color: #b5934f; }
+.tag-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 10px 0; }
+.tag-list button { min-height: 36px; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 18px; background: #e5ebde; color: var(--green); font-size: 12px; }
+.tag-form { display: flex; gap: 8px; }
+.tag-form input { flex: 1; min-width: 0; border: 1px solid #c9d2c2; border-radius: 10px; padding: 10px 12px; font-size: 16px; background: var(--paper); color: inherit; }
+.photo-tags .status { margin: 8px 0 0; }
+.photo-tags .status:empty, #slideshow-message:empty { display: none; }
+.gallery-filter { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; font-weight: 600; }
+.gallery-filter select { flex: 1; min-width: 0; height: 44px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: inherit; font-size: 13px; }
+.gallery-item { position: relative; min-width: 0; }
+.gallery-item .star { position: absolute; top: 12px; right: 12px; box-shadow: 0 1px 4px #0002; }
+.orientation-card + .orientation-card { margin-top: 16px; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.check input { width: 20px; height: 20px; flex-shrink: 0; margin: 0; accent-color: var(--green); }
+.slideshow-controls > label:not(.check) { display: block; margin-top: 8px; }
+.slideshow-controls input[type=number] { width: 100%; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: inherit; font-size: 16px; }
+.slideshow-controls fieldset { min-width: 0; margin: 18px 0 0; padding: 0; border: 0; }
+.slideshow-controls legend { padding: 0; font-weight: 650; }
+.slideshow-controls fieldset .status { margin: 4px 0 0; min-height: 0; }
+.tag-choices { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.tag-choices .check, .tag-list li, .tag-list button, #slideshow-status { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }

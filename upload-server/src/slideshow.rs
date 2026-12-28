@@ -182,6 +182,12 @@ impl Slideshow {
         self.commit(settings)
     }
 
+    /// Ends the wait for the next scan, for a change that can make a photo ready to
+    /// show without a saved slideshow change, such as new tags.
+    pub fn end_scan_wait(&mut self) {
+        self.scan_not_before = 0;
+    }
+
     pub fn content_completed(&mut self, now: u64) -> io::Result<()> {
         let mut settings = self.settings.clone();
         settings.rotation_anchor_at = now;
@@ -386,8 +392,8 @@ pub(crate) async fn inspect_or_tick(
 /// unless a pause holds it back, and returns the status. It returns `None`
 /// without taking the storage lock or reading the gallery until rotation is due,
 /// while rescue, a storage error, an edit lock, a busy queue or the retry backoff
-/// holds it back, and for a minute after a due check found nothing ready, or until
-/// a saved change.
+/// holds it back, and for a minute after a due check found nothing ready, unless a
+/// saved change or a tag change ends the wait.
 pub(crate) async fn tick(
     state: &SlideshowState,
     storage: &StorageLock,
