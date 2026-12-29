@@ -205,17 +205,19 @@ test('Settings turns the slideshow on, sets its interval and photos, and says wh
   await page.locator('#settings-tab').click();
   await expect(page.locator('#slideshow-status')).toHaveText('The slideshow is off. 1 photo to show, 1 ready.');
   await expect(page.locator('#slideshow-enabled')).not.toBeChecked();
-  await expect(page.locator('#slideshow-interval')).toHaveValue('24');
+  const interval = page.locator('#slideshow-interval');
+  await expect(interval).toHaveValue('24');
   const choices = () => page.locator('#slideshow-tags input').evaluateAll(boxes => boxes.map(box => [box.value, box.checked, box.disabled]));
   expect(await choices()).toEqual([['beach', false, false], ['favorite', true, false], ['kids', false, false]]);
   await page.locator('#slideshow-enabled').check();
   await expect(page.locator('#slideshow-status')).toContainText('Next photo: beach.png, ');
-  await page.locator('#slideshow-interval').fill('6');
-  await page.locator('#slideshow-interval').dispatchEvent('change');
-  await expect.poll(() => frame.settings.rotation_interval_hours).toBe(6);
-  await page.locator('#slideshow-interval').fill('0'); await page.locator('#slideshow-interval').dispatchEvent('change');
+  // Commit on blur so the next checkbox click can't fire a second change.
+  await interval.fill('6'); await interval.blur();
+  await expect(interval).toBeEnabled();
+  expect(frame.settings.rotation_interval_hours).toBe(6);
+  await interval.fill('0'); await interval.blur();
   await expect(page.locator('#slideshow-message')).toHaveText('Choose a whole number of hours from 1 to 168.');
-  await expect(page.locator('#slideshow-interval')).toHaveValue('6');
+  await expect(interval).toHaveValue('6');
   const box = tag => page.locator('#slideshow-tags').getByLabel(tag, {exact:true});
   await box('kids').check();
   await expect(page.locator('#slideshow-status')).toContainText('2 photos to show, 2 ready.');
@@ -236,7 +238,7 @@ test('Settings turns the slideshow on, sets its interval and photos, and says wh
   // Connecting again while Settings is open shows a change made elsewhere.
   frame.settings.rotation_interval_hours = 12;
   await page.locator('#connection > summary').click(); await page.locator('#connect').click();
-  await expect(page.locator('#slideshow-interval')).toHaveValue('12');
+  await expect(interval).toHaveValue('12');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
