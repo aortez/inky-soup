@@ -50,8 +50,8 @@
         <div id="editor" hidden>
           <div id="lock-notice" class="lock-notice" hidden>
             <p id="lock-status" role="status"></p>
-            <button id="finish-editing" class="text-button" hidden>Finish editing</button>
-            <button id="retry-edit" class="text-button" hidden>Try editing again</button>
+            <button id="finish-editing" type="button" hidden>Finish editing</button>
+            <button id="retry-edit" type="button" hidden>Try editing again</button>
           </div>
           <section id="photo-tags" class="photo-tags" hidden aria-labelledby="photo-tags-heading">
             <div class="tags-heading"><div><strong id="photo-tags-heading">Tags</strong><small>Saved on the frame right away.</small></div><button id="favorite" class="star" type="button" aria-pressed="false" aria-label="Favorite">☆</button></div>
@@ -121,9 +121,11 @@
           </div>
           <p id="slideshow-message" class="status danger" role="alert"></p>
           <div id="slideshow-controls" class="slideshow-controls" hidden>
-            <button id="slideshow-gallery" class="text-button" type="button" hidden>Open gallery</button>
-            <button id="slideshow-finish" class="text-button" type="button" hidden>Finish editing</button>
-            <button id="slideshow-enabled" type="button" aria-describedby="slideshow-status" disabled>Start slideshow</button>
+            <div class="slideshow-actions">
+              <button id="slideshow-finish" type="button" aria-describedby="slideshow-detail" hidden>Finish editing</button>
+              <button id="slideshow-gallery" type="button" hidden>Open gallery</button>
+              <button id="slideshow-enabled" type="button" aria-describedby="slideshow-status" disabled>Start slideshow</button>
+            </div>
             <div class="slideshow-frequency">
               <label for="slideshow-interval">Frequency</label>
               <select id="slideshow-interval">

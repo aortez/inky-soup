@@ -595,6 +595,7 @@ progress { display: block; width: 100%; height: 8px; accent-color: var(--green);
 .advanced .adjustments { border: 0; padding-top: 4px; }
 .lock-notice { padding: 10px 13px; background: #edf0e7; border-radius: 10px; margin-bottom: 16px; font-size: 12px; }
 .lock-notice p { margin: 0; }
+.lock-notice button { width: 100%; margin-top: 10px; font-size: 14px; }
 .lock-notice[data-read-only=true] { background: #f5e8dd; }
 .gallery-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .imports { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0; font-size: 13px; }
@@ -692,8 +693,8 @@ dialog p { font-size: 14px; overflow-wrap: anywhere; }
 #slideshow-filename { display: block; color: #526359; margin-top: 2px; font-size: 13px; }
 #slideshow-count:empty, #slideshow-detail:empty { display: none; }
 #slideshow-message.danger { color: #913c2a; margin: 10px 0 0; overflow-wrap: anywhere; }
-#slideshow-enabled { display: block; width: 100%; margin: 16px 0 20px; }
-#slideshow-enabled.stop { background: transparent; color: var(--green); border: 1px solid #8a9e8e; }
+.slideshow-actions { display: grid; gap: 10px; margin: 16px 0 20px; }
+#slideshow-enabled.stop, #slideshow-gallery { background: transparent; color: var(--green); border: 1px solid #8a9e8e; }
 .slideshow-frequency { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
 .slideshow-controls { font-size: 14px; }
 .slideshow-frequency label, .slideshow-controls legend { font-weight: 650; }
@@ -716,7 +717,6 @@ dialog p { font-size: 14px; overflow-wrap: anywhere; }
 .tag-choices label { max-width: 100%; min-width: 0; }
 .tag-choices span { border: 1px solid #becab9; font-weight: 500; }
 .tag-choices input:checked + span { background: var(--green); border-color: var(--green); color: #fff; }
-.slideshow-controls .text-button { margin: 4px 0 -10px; }
 @media (max-width: 359px) {
   .settings-card, #slideshow-card { padding-inline: 14px; }
   #orientation-test { align-items: start; flex-direction: column; }

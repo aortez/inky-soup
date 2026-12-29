@@ -354,14 +354,22 @@ for (const older of ['tags', 'slideshow']) {
 }
 
 test('Finish editing releases the pause and keeps the local draft through a restart', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
   const frame = await tagFrame(page);
   frame.settings.rotation_enabled = true;
   await openPhoto(page);
+  const finish = page.getByRole('button', {name:'Finish editing'});
+  await expect(finish).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.locator('#brightness').fill('25'); await page.locator('#brightness').dispatchEvent('change');
   await page.locator('#settings-tab').click();
   await expect(page.locator('#slideshow-state')).toHaveText('Paused');
   await expect(page.locator('#slideshow-status')).toContainText('Your draft will be kept');
-  await page.getByRole('button', {name:'Finish editing'}).click();
+  await expect(finish).toBeInViewport({ratio:1});
+  await expect(finish).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const stop = page.getByRole('button', {name:'Stop slideshow'});
+  expect((await finish.boundingBox()).width).toBe((await stop.boundingBox()).width);
+  await screenshot(page, 'slideshow-paused');
+  await finish.click();
   await expect(page.locator('#slideshow-state')).toHaveText('On');
   await expect(page.locator('#slideshow-finish')).toBeHidden();
   await page.locator('#choose-tab').click();
