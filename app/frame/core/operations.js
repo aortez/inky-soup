@@ -38,7 +38,12 @@ const rules = {
   'select-frame': ['job', 'task', 'connection'],
   // Leaving for the website's Bluetooth setup page.
   setup: ['job', 'task'],
+  slideshow: ['job', 'task', 'connection'],
+  // Stopping future changes leaves the current display job alone.
+  'stop-slideshow': ['task', 'connection'],
   store: ['job', 'task', 'connection', 'processing'],
+  // Tags change on the frame right away, unlike the draft's adjustments.
+  tag: ['job', 'task', 'connection'],
   'test-card': ['job', 'task', 'connection'],
   // Reloading or installing replaces the app, so it waits for everything.
   update: ['job', 'task', 'connection', 'processing', 'imports'],

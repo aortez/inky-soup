@@ -43,7 +43,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('#frame-detail').textContent.startsWith('Connected'),null,{timeout:60000});
   await page.locator('#gallery-tab').click();
   await page.waitForFunction(()=>[...document.querySelectorAll('#gallery img')].every(img=>img.complete && img.naturalWidth>0),null,{timeout:30000});
-  record.galleryBefore=await page.locator('#gallery button').count();
+  record.galleryBefore=await page.locator('#gallery .gallery-photo').count();
   record.checks.push('Native configuration and gallery thumbnails load over WiFi.');
   await page.locator('#choose-tab').click();
   await page.locator('#photo').setInputFiles(resolve(values.photo));
@@ -80,7 +80,7 @@ try {
   await page.waitForFunction(()=>!document.querySelector('#save').disabled);
   await page.locator('#gallery-tab').click();
   await page.locator('#refresh-gallery').click();
-  await page.locator('#gallery button').filter({hasText:record.draft.sourceFilename}).click();
+  await page.locator('#gallery .gallery-photo').filter({hasText:record.draft.sourceFilename}).click();
   await page.waitForFunction(()=>!document.querySelector('#send').disabled,null,{timeout:90000});
   record.checks.push('Uploaded original downloads, reopens, and acquires its editing lock.');
   record.bridgeFiles=shell('run-as','pizza.allan.frame','ls','cache/frame-transfers');

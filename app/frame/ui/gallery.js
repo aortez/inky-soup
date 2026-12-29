@@ -9,16 +9,24 @@ import {processPhoto} from '../services/processor.js';
 import {activity, controls, showView, renderGallery, renderImports} from './render.js';
 import {releaseEditLock, acquireEditLock} from './edit-lock.js';
 import {useDraft} from './editor.js';
+import {refreshSlideshow} from './slideshow.js';
 
-export async function refreshGallery() {
-  const base = state.frame?.base;
-  if (!base) return;
-  const images = await request(base, '/api/images');
-  if (state.frame?.base !== base) return;
+export async function refreshGallery({refreshStatus = true} = {}) {
+  const frame = state.frame;
+  if (!frame || !state.connected) return;
+  // A newer read, reconnect or tag write supersedes this snapshot, even if
+  // the older request returns an error. Thumbnail loading has its own lifetime.
+  const generation = ++state.galleryRequestGeneration;
+  const current = () => state.connected && state.frame === frame && generation === state.galleryRequestGeneration;
+  let images;
+  try {images = await request(frame.base, '/api/images');}
+  catch (error) {if (current()) throw error; return;}
+  if (!current()) return;
   if (!Array.isArray(images)) throw new Error('The frame returned an invalid gallery.');
   state.images = images;
   el['gallery-status'].textContent = '';
   renderGallery(selectPhoto);
+  if (refreshStatus) void refreshSlideshow();
 }
 
 export async function selectPhoto(image, base) {

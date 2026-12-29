@@ -3,6 +3,8 @@ import {elements as el} from '../core/dom.js';
 import {state} from '../core/state.js';
 import {allowed} from '../core/operations.js';
 import {settingIds} from '../core/settings.js';
+import {FAVORITE, photoTags, knownTags} from '../core/tags.js';
+import {canShowTags, slideshowSupported, describeSlideshow} from '../core/slideshow.js';
 import {getPhoto} from '../services/frame-client.js';
 import {describeUpdate, updateBlockReason} from '../core/app-update.js';
 
@@ -66,7 +68,7 @@ export function controls() {
   el.forget.disabled = !can('forget');
   el['pick-photo'].disabled = !can('choose') || !state.config;
   el['refresh-gallery'].disabled = !can('refresh') || !state.connected;
-  for (const button of el.gallery.querySelectorAll('button')) {
+  for (const button of el.gallery.querySelectorAll('.gallery-photo')) {
     button.disabled = !can('open') || !state.connected;
   }
   const existing = state.draft?.sourceFrame === state.frame?.base && state.draft?.sourceFilename;
@@ -78,7 +80,17 @@ export function controls() {
   el.save.disabled = el.send.disabled;
   el.delete.hidden = !existing;
   el.delete.disabled = !can('delete') || readOnly || !state.connected;
-  el['retry-edit'].disabled = !can('lock') || !state.connected;
+  const finished = existing && state.connected && state.draft.editing_finished && !state.lock;
+  el['finish-editing'].hidden = !existing || !state.lock?.owned;
+  const lockDisabled = !can('lock') || !state.connected || state.connecting;
+  el['finish-editing'].disabled = lockDisabled;
+  el['retry-edit'].disabled = lockDisabled;
+  el['retry-edit'].textContent = finished ? 'Resume editing' : 'Try editing again';
+  if (finished) {
+    el['lock-notice'].hidden = false; el['lock-notice'].dataset.readOnly = 'false';
+    el['lock-status'].textContent = 'Editing finished. Your draft is kept on this phone.';
+    el['retry-edit'].hidden = false;
+  } else if (!state.lock) el['lock-notice'].hidden = true;
   el['add-photos'].disabled = !can('import') || !state.connected;
   el['retry-imports'].disabled = !can('import') || !state.connected;
   el.orientation.disabled = !can('orientation') || !state.connected || !state.config?.orientation_supported;
@@ -90,6 +102,113 @@ export function controls() {
   el['add-frame'].disabled = !state.session || !can(androidConnect);
   el['preview-profile'].hidden = !androidApp || state.connected;
   for (const id of ['preview-model', 'preview-layout']) el[id].disabled = !can('preview-profile') || state.connected;
+  renderTags(); renderSlideshow();
+}
+
+// The frame's gallery entry for the photo being edited, once it's saved there.
+export function editedImage() {
+  const draft = state.draft;
+  if (!draft?.sourceFilename || draft.sourceFrame !== state.frame?.base) return undefined;
+  return state.images.find(image => image.filename === draft.sourceFilename);
+}
+
+// Rebuilds a list only when its contents change, so a control in it keeps focus
+// through the frequent renders.
+function replaceList(list, key, items) {
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...items());
+}
+
+function showStar(star, tags) {
+  const favorite = Boolean(tags?.includes(FAVORITE));
+  star.setAttribute('aria-pressed', String(favorite));
+  star.textContent = favorite ? '★' : '☆';
+}
+
+function showGalleryTags(item, image, supported) {
+  const tags = supported ? photoTags(image) : null;
+  const star = item.querySelector('.star');
+  star.hidden = !tags; showStar(star, tags);
+  star.disabled = !allowed(state, 'tag') || !state.connected;
+  item.hidden = Boolean(supported && state.galleryTag && !tags?.includes(state.galleryTag));
+}
+
+function tagChip(tag) {
+  const item = document.createElement('li');
+  const button = document.createElement('button');
+  button.type = 'button'; button.dataset.tag = tag;
+  button.setAttribute('aria-label', `Remove tag ${tag}`);
+  const mark = document.createElement('span'); mark.textContent = '×'; mark.setAttribute('aria-hidden', 'true');
+  button.append(tag, mark); item.append(button);
+  return item;
+}
+
+// The gallery's stars and tag filter, and the tags of the photo being edited.
+export function renderTags() {
+  const supported = canShowTags(state.slideshow);
+  const images = new Map(state.images.map(image => [image.filename, image]));
+  for (const item of el.gallery.children) showGalleryTags(item, images.get(item.dataset.filename), supported);
+  const filters = supported ? knownTags(state.images, state.galleryTag ? [state.galleryTag] : []) : [];
+  el['gallery-filter-label'].hidden = !filters.length;
+  replaceList(el['gallery-filter'], filters.join(','), () => [new Option('All photos', ''), ...filters.map(tag => new Option(tag, tag))]);
+  el['gallery-filter'].value = state.galleryTag;
+  if (state.images.length) {
+    const shown = !supported || state.images.some(image => !state.galleryTag || photoTags(image)?.includes(state.galleryTag));
+    el['gallery-empty'].hidden = shown;
+    if (!shown) el['gallery-empty'].textContent = `No photo has the tag “${state.galleryTag}”.`;
+  }
+  const image = editedImage();
+  const tags = supported ? photoTags(image) : null;
+  if (el['photo-tags'].dataset.filename !== (image?.filename || '')) {
+    el['photo-tags'].dataset.filename = image?.filename || '';
+    el['tag-input'].value = ''; el['tag-status'].textContent = '';
+  }
+  el['photo-tags'].hidden = !tags;
+  if (!tags) return;
+  showStar(el.favorite, tags);
+  const others = tags.filter(tag => tag !== FAVORITE);
+  replaceList(el['tag-list'], others.join(','), () => others.map(tagChip));
+  const suggestions = knownTags(state.images).filter(tag => tag !== FAVORITE && !tags.includes(tag));
+  replaceList(el['tag-suggestions'], suggestions.join(','), () => suggestions.map(tag => new Option(tag)));
+  // Like its adjustments, a photo's tags are read only while another editor has it.
+  const locked = !allowed(state, 'tag') || !state.connected || !state.lock?.owned;
+  for (const control of [el.favorite, el['tag-input'], el['add-tag'], ...el['tag-list'].querySelectorAll('button')]) control.disabled = locked;
+}
+
+// Settings' slideshow card. Its inputs take the frame's values only with
+// `values`, when a new status arrives, so a render can't undo what is being typed.
+export function renderSlideshow(values = false) {
+  const current = state.slideshow;
+  const supported = slideshowSupported(current?.status);
+  if (values && supported) {
+    const {settings} = current.status;
+    el['slideshow-enabled'].checked = settings.rotation_enabled;
+    if (!state.slideshowIntervalDirty) el['slideshow-interval'].value = String(settings.rotation_interval_hours);
+    el['slideshow-all'].checked = settings.rotation_all_photos;
+    const choices = knownTags(state.images, [FAVORITE, ...settings.rotation_tags]);
+    replaceList(el['slideshow-tags'], choices.join(','), () => choices.map(tag => {
+      const label = document.createElement('label'); label.className = 'check';
+      const box = document.createElement('input'); box.type = 'checkbox'; box.value = tag;
+      label.append(box, tag);
+      return label;
+    }));
+    for (const box of el['slideshow-tags'].querySelectorAll('input')) box.checked = settings.rotation_tags.includes(box.value);
+  }
+  el['slideshow-controls'].hidden = !state.connected || !supported;
+  const message = !state.connected ? 'Connect your frame to set up its slideshow.'
+    : !current ? 'Checking the slideshow…'
+    : current.error || (supported ? describeSlideshow(current.status) : 'Update your frame software to use the slideshow and tags.');
+  const refreshing = current?.status?.settings?.rotation_enabled && (state.job || current.status.paused_reason === 'display_busy');
+  el['slideshow-status'].textContent = state.connected && supported && refreshing && !current.error
+    ? `${message} Turning off the schedule lets the current refresh finish.` : message;
+  el['refresh-slideshow'].disabled = !state.connected || state.busy || state.connecting;
+  const locked = !allowed(state, 'slideshow') || !state.connected || Boolean(current?.error);
+  for (const input of el['slideshow-controls'].querySelectorAll('input')) input.disabled = locked;
+  if (state.job && supported && current.status.settings.rotation_enabled && !current.error && state.connected) {
+    el['slideshow-enabled'].disabled = !allowed(state, 'stop-slideshow');
+  }
+  for (const input of el['slideshow-tags'].querySelectorAll('input')) input.disabled ||= el['slideshow-all'].checked;
 }
 
 export function showView(view) {
@@ -112,18 +231,29 @@ export async function renderGallery(select) {
   el.gallery.replaceChildren();
   el['gallery-empty'].hidden = Boolean(state.images.length);
   el['gallery-empty'].textContent = 'Your first photo belongs here. Choose one in Create.';
+  renderTags();
   // Load thumbnails in small batches so a large library does not overwhelm a Pi Zero.
   const entries = state.images.slice().reverse();
   for (let start = 0; start < entries.length; start += 4) {
     if (state.frame?.base !== base || state.galleryGeneration !== generation) return;
     await Promise.all(entries.slice(start, start + 4).map(async image => {
-      const button = document.createElement('button');
+      // The star sits beside the photo's button, since buttons can't nest.
+      const item = document.createElement('div'); item.className = 'gallery-item'; item.dataset.filename = image.filename;
+      const button = document.createElement('button'); button.className = 'gallery-photo';
       const picture = document.createElement('img');
       picture.alt = ''; picture.loading = 'lazy';
       const label = document.createElement('span'); label.textContent = image.filename;
       button.disabled = !allowed(state, 'open') || !state.connected;
+      button.setAttribute('aria-label', image.filename);
       button.append(picture, label); button.addEventListener('click', () => select(image, base));
-      el.gallery.append(button);
+      if (image.needs_processing) {
+        const pending = document.createElement('small'); pending.textContent = 'Needs processing';
+        button.append(pending);
+      }
+      const star = document.createElement('button'); star.className = 'star'; star.type = 'button';
+      star.setAttribute('aria-label', `Favorite ${image.filename}`);
+      item.append(button, star); showGalleryTags(item, image, canShowTags(state.slideshow));
+      el.gallery.append(item);
       try {
         if (!image.thumb_ready) return;
         const blob = await getPhoto(base, image.filename, true);

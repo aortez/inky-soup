@@ -11,7 +11,7 @@ export const elements = Object.fromEntries([
   'preview-tabs', 'preview-before', 'preview-display', 'photo-stage', 'photo-actions', 'library-actions',
   'save', 'delete', 'delete-dialog', 'delete-name', 'confirm-delete', 'cancel-delete',
   'send-panel', 'send-label', 'send-progress', 'job-details', 'job-info',
-  'lock-notice', 'lock-status', 'retry-edit', 'add-photos', 'import-photos', 'imports',
+  'lock-notice', 'lock-status', 'finish-editing', 'retry-edit', 'add-photos', 'import-photos', 'imports',
   'import-summary', 'import-list', 'import-progress', 'retry-imports', 'gallery-status',
   'forget', 'setup-link', 'choose-tab', 'gallery-tab', 'gallery-panel', 'editor-panel',
   'settings-tab', 'settings-panel', 'orientation', 'save-orientation', 'orientation-status',
@@ -20,4 +20,6 @@ export const elements = Object.fromEntries([
   'app-update', 'app-update-detail', 'reload-app',
   'app-card', 'app-version', 'app-updates', 'update-status', 'update-progress', 'check-updates', 'download-update', 'install-update',
   'preview-profile', 'preview-model', 'preview-layout', 'settings-heading',
+  'photo-tags', 'favorite', 'tag-list', 'tag-form', 'tag-input', 'add-tag', 'tag-suggestions', 'tag-status', 'gallery-filter', 'gallery-filter-label',
+  'slideshow-controls', 'slideshow-enabled', 'slideshow-interval', 'slideshow-all', 'slideshow-tags', 'slideshow-status', 'slideshow-message', 'refresh-slideshow',
 ].map(id => [id, document.getElementById(id)]));

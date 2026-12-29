@@ -36,6 +36,33 @@ while connected. Remembered-frame discovery and reconnection shipped in #23, and
 [signed releases with in-app updates](#signed-releases-and-in-app-updates) cover #24.
 The web build keeps its browser transport. The Pi-hosted legacy UI remains until #26.
 
+## Tags and slideshows
+
+On Android and the web, save a photo to the frame before tagging it. The editor
+suggests existing tags. Enter one or more separated by commas, or tap a tag to
+remove it. A star in the editor or **On frame** toggles the built-in `favorite`
+tag. Use **Show** to filter the gallery. Tag changes take effect immediately.
+If another editor has the photo, the app shows the frame's refusal and checks
+the current tags without repeating the change.
+
+Under **Settings → Slideshow**, choose 1–168 whole hours between photos.
+The frame cycles through photos matching any selected tag (`favorite` by
+default). **Every photo** includes the whole gallery and remembers the selected
+tags. Only ready photos are shown. The card reports the next filename, due
+time, matching and ready counts, and any pause. Switching the schedule off
+leaves a refresh already in progress to finish.
+
+Editing a saved photo pauses the slideshow. **Finish editing** keeps the
+draft on this device across restarts and releases the edit lock. Use **Save
+to frame** first to send adjustments. **Resume editing** requests access again.
+
+The app reads `GET /api/slideshow` on connection, gallery refresh, opening
+Settings, and after edits to tags or the schedule, lock release, and display
+jobs. It also checks every 30 seconds while Settings is visible and the app is
+active. **Refresh status** retries a failed read. Edits send only the changed
+setting. A frame without `settings.rotation_tags` shows an update notice and
+hides tag and slideshow controls. See the [Pixel and two-frame checks](../docs/validation/frame-slideshow.md).
+
 ## Build and install
 
 Prerequisites:
@@ -83,9 +110,12 @@ mismatch. Public builds are signed by the release workflow; see
 - `gallery.js`: the frame's gallery, opening photos, and adding or rebuilding them.
 - `jobs.js`: following display jobs.
 - `orientation.js`: the mount orientation and its test card.
-- `render.js`: controls, the gallery, the preview and the import list.
+- `render.js`: controls, the gallery, the preview, the import list, tags and the
+  slideshow card.
 - `save.js`: saving, displaying and deleting the photo being edited.
 - `setup.js`: the Android Bluetooth setup dialog.
+- `slideshow.js`: reading and changing the frame's slideshow in Settings.
+- `tags.js`: changing a saved photo's tags from the editor and the gallery.
 - `updates.js`: Android app updates.
 
 `frame/core/operations.js` says which operations can run together. A task, such as

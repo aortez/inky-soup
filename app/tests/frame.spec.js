@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {fixturePhoto} from './helpers/photo.js';
 import {readFileSync} from 'node:fs';
 
 const base = 'http://inky-soup.local:8000';
@@ -66,17 +67,6 @@ test('unsafe handoff cannot make requests to a public or credentialed destinatio
   await expect(page.locator('#connection-status')).toContainText('private WiFi IP');
   expect(outgoing.some(url=>url.includes('example.com'))).toBe(false);
 });
-
-async function fixturePhoto(page) {
-  const data = await page.evaluate(() => {
-    const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 48;
-    const ctx = canvas.getContext('2d');
-    const gradient = ctx.createLinearGradient(0,0,64,48); gradient.addColorStop(0,'#184d85'); gradient.addColorStop(1,'#ecc989');
-    ctx.fillStyle = gradient; ctx.fillRect(0,0,64,48);
-    return canvas.toDataURL().split(',')[1];
-  });
-  return {name:'sample.png', mimeType:'image/png', buffer:Buffer.from(data,'base64')};
-}
 
 async function libraryFrame(page, {locked = false, pending = false, failThumb = false, deleteFailure = false} = {}) {
   let images = [{filename:'saved.png',thumb_ready:true,fit_mode:'cover',filter:'lanczos',brightness:25,contrast:-20,saturation:0.7,dither_algorithm:'atkinson'}];
@@ -300,7 +290,7 @@ test('delete cancellation sends nothing; confirmation removes the library entry 
   await page.locator('#delete').click(); await page.locator('#confirm-delete').click();
   await expect(page.locator('#activity-title')).toHaveText('Photo deleted from the frame.');
   await expect(page.locator('#delete')).toBeHidden(); await expect(page.locator('#preview')).toBeVisible();
-  await page.locator('#gallery-tab').click(); await expect(page.locator('#gallery button')).toHaveCount(0);
+  await page.locator('#gallery-tab').click(); await expect(page.locator('#gallery .gallery-photo')).toHaveCount(0);
   expect(requests.filter(r=>r.path==='/flash')).toHaveLength(0);
 });
 
@@ -318,7 +308,7 @@ test('batch saves photos without flashing and retries partial failures without d
   await expect(page.locator('#import-summary')).toContainText('1 of 2 saved · 1 failed');
   await page.locator('#retry-imports').click(); await expect(page.locator('#import-summary')).toContainText('2 of 2 saved');
   expect(requests.filter(r=>r.path==='/upload')).toHaveLength(2); expect(requests.filter(r=>r.path==='/flash')).toHaveLength(0);
-  await expect(page.locator('#gallery button')).toHaveCount(3);
+  await expect(page.locator('#gallery .gallery-photo')).toHaveCount(3);
 });
 
 test('worker adjustments affect preview pixels, preserve the cache, and produce native ink colors', async ({page}) => {

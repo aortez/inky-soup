@@ -24,6 +24,12 @@ public class FramePolicyTest {
         FramePolicy.route("GET", "/api/device");
         assertThrows(IllegalArgumentException.class, () -> FramePolicy.route("POST", "/api/device"));
         FramePolicy.route("POST", "/api/settings/photo-rotation");
+        // Tags and the slideshow: one read and two writes.
+        FramePolicy.route("GET", "/api/slideshow");
+        FramePolicy.route("POST", "/api/settings/slideshow");
+        FramePolicy.route("POST", "/api/settings/tags");
+        assertThrows(IllegalArgumentException.class, () -> FramePolicy.route("POST", "/api/slideshow"));
+        assertThrows(IllegalArgumentException.class, () -> FramePolicy.route("GET", "/api/settings/tags"));
         FramePolicy.route("GET", "/images/Fr%C3%B8lich.jpg");
         FramePolicy.route("GET", "/api/flash/status/123");
         for (String path : new String[]{"/", "//example.com", "/images/../secret", "/images/%2e%2e",

@@ -253,6 +253,15 @@ browser client, just as for mounting changes.
 
 ### Tags and slideshow API
 
+The shared Android and web editor and gallery star photos and apply tags.
+Settings filters the schedule by any selected tag or by every photo and polls
+the status every 30 seconds while visible. Older frames without
+`settings.rotation_tags` show an update notice. **Finish editing** persists
+`editing_finished` with the local draft before releasing its lock. Reconnects
+and imports respect that choice until the user resumes editing. A tag write
+supersedes pending gallery reads. Failed writes trigger a read of the saved
+state without retrying the write.
+
 Tags are lowercase labels of 1–32 characters without commas or control characters;
 the server trims them and turns each run of whitespace into one space. A photo has at
 most 20 tags. `favorite` is built in as the slideshow's default tag.
@@ -313,17 +322,16 @@ The scheduler checks once per second. Until rotation is enabled and due, a check
 only the schedule, without the storage lock or a gallery scan. A due check also skips
 the scan while rescue, a storage error, an edit lock, a busy queue or the retry
 backoff holds it back. After a due check's scan finds nothing ready, the next scan
-waits a minute, unless the slideshow's settings change or a save or display completes
-first. A tag change doesn't end the wait, so a prepared photo given one of the
-slideshow's tags can take a minute to be shown. Status requests still scan, but don't
-start the wait. A due check uses the same immutable snapshot/queue as manual flashing,
-and serializes the check and enqueue with orientation changes, edit locks, and queue
-operations. Only idle queues with no active edit locks can accept an automatic job.
-Eligible photos match the slideshow's tags, or any photo while it shows every photo,
-and have all three current derived assets and no incomplete upload; sort filenames
-lexically, choose after the successful cursor, then wrap. Deleted or untagged cursor
-photos do not disrupt this order. Stale photos are skipped. With none matching, status
-reports `no_matching_photos`; with none ready, `needs_processing`.
+waits a minute. A change to the slideshow's settings or a photo's tags, or a completed
+save or display, ends the wait. Status requests still scan, but don't start the wait.
+A due check uses the same immutable snapshot/queue as manual flashing, and serializes
+the check and enqueue with orientation changes, edit locks, and queue operations. Only
+idle queues with no active edit locks can accept an automatic job. Eligible photos
+match the slideshow's tags, or any photo while it shows every photo, and have all
+three current derived assets and no incomplete upload; sort filenames lexically,
+choose after the successful cursor, then wrap. Deleted or untagged cursor photos do
+not disrupt this order. Stale photos are skipped. With none matching, status reports
+`no_matching_photos`; with none ready, `needs_processing`.
 There is no server-side rendering. Stopping does not cancel an accepted job.
 
 The queue worker resets the anchor on **successful completion**, before exposing an
@@ -357,5 +365,6 @@ disposable `INKY_SOUP_DATA_DIR`/`INKY_SOUP_IMAGES_DIR` and
 `INKY_SOUP_DISPLAY_COMMAND=/bin/true`. The API fixture in `slideshow_tests.rs` shares
 the orientation test's image root, exercises the real worker with successful/failing
 commands, and injects time into scheduler checks without waiting for real hours. CLI
-commands are in `cli/README.md`. Android/web controls (#33) and physical acceptance
-remain follow-ups.
+commands are in `cli/README.md`, and the Frame app's controls in `app/README.md`.
+See `docs/validation/frame-slideshow.md` for Pixel and Pi checks using simulated
+display commands. Physical slideshow acceptance remains a follow-up.
