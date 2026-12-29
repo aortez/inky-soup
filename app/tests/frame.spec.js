@@ -195,8 +195,14 @@ test('four mount positions rebuild saved images with their adjustments and keep 
   const frame = await orientationFrame(page); await openSaved(page);
   await page.locator('#brightness').fill('35'); await page.locator('#brightness').dispatchEvent('change');
   await expect(page.locator('#send')).toBeEnabled();
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#orientation')).toBeHidden();
+  await expect(page.locator('#orientation-size')).toHaveText('Landscape · 0°');
+  await page.locator('#orientation-card summary').click();
+  await expect(page.locator('#save-orientation')).toBeHidden();
   for (const [index,angle] of [90,180,270,0].entries()) {
     await page.locator('#settings-tab').click(); await page.locator('#orientation').selectOption(String(angle));
+    await expect(page.locator('#orientation-size')).toContainText(`${angle}° · Unsaved`);
     await page.locator('#save-orientation').click();
     await expect(page.locator('#import-summary')).toContainText('1 of 1 saved');
     await expect(page.locator('#orientation')).toBeEnabled();
@@ -240,7 +246,9 @@ test('reconnect resumes orientation work, waits for other editors, and retries i
 test('stale orientation settings cannot overwrite a change made from the CLI or another app', async ({page}) => {
   const frame = await orientationFrame(page);
   frame.change(180);
-  await page.locator('#settings-tab').click(); await page.locator('#orientation').selectOption('90');
+  await page.locator('#settings-tab').click();
+  await page.locator('#orientation-card summary').click();
+  await page.locator('#orientation').selectOption('90');
   await page.locator('#save-orientation').click();
   await expect(page.locator('#orientation-status')).toContainText('Orientation changed in another app.');
   expect(frame.requests.filter(r=>r.path.startsWith('/api/upload-'))).toHaveLength(0);

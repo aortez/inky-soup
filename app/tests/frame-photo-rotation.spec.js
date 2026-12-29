@@ -260,6 +260,8 @@ test('orientation card tracks progress in Settings and leaves the photo draft an
   const f = await frame(page); await choose(page,f.file);
   await page.locator('#photo_rotation_degrees').selectOption('90'); await expect(page.locator('#save')).toBeEnabled();
   await page.locator('#settings-tab').click();
+  await page.locator('#orientation-card summary').click();
+  await expect(page.locator('#test-warning')).toBeVisible();
   await page.locator('#orientation').selectOption('90'); await expect(page.locator('#test-orientation')).toBeDisabled();
   await page.locator('#orientation').selectOption('0'); await expect(page.locator('#test-orientation')).toBeEnabled();
   await page.locator('#test-orientation').click(); await expect(page.locator('#test-activity-title')).toHaveText('Refreshing your frame…');

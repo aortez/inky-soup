@@ -11,13 +11,13 @@ import {pollJob} from './jobs.js';
 export function syncOrientation() {
   el.orientation.value = String(state.config?.rotation_degrees ?? 0);
   const config = state.config;
-  el['orientation-size'].textContent = config ? `${config.width} × ${config.height} preview` : 'Connect your frame to choose its orientation.';
-  el['orientation-diagram'].style.setProperty('--mount-rotation', `${config?.rotation_degrees ?? 0}deg`);
+  el['orientation-diagram'].style.setProperty('--mount-rotation', `${el.orientation.value}deg`);
   el['orientation-status'].textContent = config && !config.orientation_supported ? 'Update your frame software to change its orientation.' : '';
 }
 
 export function previewOrientation() {
   el['orientation-diagram'].style.setProperty('--mount-rotation', `${el.orientation.value}deg`);
+  el['orientation-status'].textContent = '';
   controls();
 }
 
@@ -34,7 +34,7 @@ export async function changeOrientation() {
     el['frame-detail'].textContent = `Connected · ${state.config.width} × ${state.config.height}`;
     if (state.draft) await prepare();
     await refreshGallery();
-    el['orientation-status'].textContent = 'Orientation saved. The screen changes when you display a photo.';
+    el['orientation-status'].textContent = 'Orientation saved.';
   } catch (error) {
     el['orientation-status'].textContent = `${error.message} Reconnect to get the frame’s current orientation.`;
     end(state, 'orientation'); controls(); return;

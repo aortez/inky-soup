@@ -10,6 +10,7 @@ export function resetSlideshow() {
   ++state.slideshowGeneration;
   state.slideshow = null;
   state.slideshowIntervalDirty = false;
+  el['slideshow-custom'].hidden = true;
   el['slideshow-message'].textContent = '';
 }
 
@@ -51,39 +52,77 @@ async function changeSlideshow(change) {
   if (!allowed(state, operation) || !state.connected || state.slideshow?.error || !slideshowSupported(state.slideshow?.status)) return;
   const frame = state.frame;
   ++state.slideshowGeneration;
-  begin(state, operation); controls();
   el['slideshow-message'].textContent = '';
+  begin(state, operation); controls();
   try {await jsonPost(frame.base, '/api/settings/slideshow', change);}
   catch (error) {el['slideshow-message'].textContent = error.message;}
   finally {
     // A lost response may still mean the change was saved. Read it back once.
-    if (state.frame === frame) await refreshSlideshow();
+    if (state.frame === frame) {
+      await refreshSlideshow();
+      const saved = state.slideshow?.status?.settings;
+      const hours = change.rotation_interval_hours ?? (change.rotation_enabled ? el['slideshow-hours'].valueAsNumber : null);
+      if (hours && !state.slideshow?.error && saved?.rotation_interval_hours === hours) {
+        state.slideshowIntervalDirty = false;
+        el['slideshow-custom'].hidden = true;
+        renderSlideshow(true);
+      }
+    }
     end(state, operation); controls();
   }
 }
 
-export async function enableSlideshow() {
-  await changeSlideshow({rotation_enabled: el['slideshow-enabled'].checked});
-}
-
-export async function changeSlideshowInterval() {
-  state.slideshowIntervalDirty = false;
-  const hours = Number(el['slideshow-interval'].value);
-  if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
-    el['slideshow-message'].textContent = 'Choose a whole number of hours from 1 to 168.';
-    renderSlideshow(true); return;
+export async function toggleSlideshow() {
+  const settings = state.slideshow?.status?.settings;
+  if (!settings || el['slideshow-enabled'].disabled) return;
+  // A tap on Start while typing must commit the interval and start in one
+  // request. Stopping always works, even with an unfinished number.
+  const change = {rotation_enabled: !settings.rotation_enabled};
+  if (change.rotation_enabled && state.slideshowIntervalDirty) {
+    const hours = el['slideshow-hours'];
+    if (!hours.reportValidity()) return;
+    if (hours.valueAsNumber !== settings.rotation_interval_hours) change.rotation_interval_hours = hours.valueAsNumber;
   }
-  await changeSlideshow({rotation_interval_hours: hours});
+  await changeSlideshow(change);
 }
 
-export async function showAllPhotos() {
+export async function chooseInterval() {
+  const selected = el['slideshow-interval'].value;
+  const saved = state.slideshow.status.settings.rotation_interval_hours;
+  state.slideshowIntervalDirty = false;
+  el['slideshow-custom'].hidden = selected !== 'custom';
+  if (selected === 'custom') {
+    const hours = el['slideshow-hours'];
+    hours.value = saved;
+    hours.focus(); hours.select();
+  } else if (Number(selected) !== saved) {
+    await changeSlideshow({rotation_interval_hours:Number(selected)});
+  } else {
+    // Selecting the saved frequency cancels the custom first-change preview.
+    renderSlideshow();
+  }
+}
+
+export async function saveCustomInterval() {
+  const hours = el['slideshow-hours'];
+  if (!hours.reportValidity()) return;
+  if (!state.slideshowIntervalDirty || hours.valueAsNumber === state.slideshow.status.settings.rotation_interval_hours) {
+    state.slideshowIntervalDirty = false;
+    el['slideshow-custom'].hidden = true;
+    renderSlideshow(true);
+    return;
+  }
+  await changeSlideshow({rotation_interval_hours:hours.valueAsNumber});
+}
+
+export async function chooseSource() {
   await changeSlideshow({rotation_all_photos: el['slideshow-all'].checked});
 }
 
 export async function chooseSlideshowTags(event) {
   const tags = [...el['slideshow-tags'].querySelectorAll('input:checked')].map(box => box.value);
   if (!tags.length) {
-    el['slideshow-message'].textContent = 'Choose at least one tag, or show every photo.';
+    el['slideshow-message'].textContent = 'Select at least one tag or choose All photos.';
     event.target.checked = true; return;
   }
   await changeSlideshow({rotation_tags: tags});

@@ -74,6 +74,7 @@ export async function retryEditLock() {
 
 export async function finishEditing() {
   if (el['finish-editing'].disabled || !state.lock?.owned) return;
+  el['slideshow-message'].textContent = '';
   begin(state, 'lock'); controls();
   const previous = state.draft;
   try {
@@ -85,6 +86,7 @@ export async function finishEditing() {
   } catch {
     state.draft = previous;
     el['lock-status'].textContent = 'Could not keep your draft. Keep this page open and try again.';
+    if (state.view === 'settings') el['slideshow-message'].textContent = el['lock-status'].textContent;
   } finally {end(state, 'lock'); controls();}
   void refreshSlideshow();
 }

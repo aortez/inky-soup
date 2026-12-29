@@ -140,7 +140,7 @@ test('install waits for an active display job and never submits a refresh', asyn
 test('current, incompatible, and unreachable releases are explained without downloading', async ({page}) => {
   await bridge(page, {release:{version_code:1000}}); await page.goto('/');
   await page.locator('#settings-tab').click();
-  await expect(page.locator('#update-status')).toHaveText('Updates are checked automatically a few times a day.');
+  await expect(page.locator('#update-status')).toHaveText('Checks for updates automatically.');
   await expect(page.locator('#app-update')).toBeHidden();
   await page.locator('#check-updates').click();
   await expect(page.locator('#update-status')).toHaveText('You have the latest version.');

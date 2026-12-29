@@ -45,12 +45,18 @@ tag. Use **Show** to filter the gallery. Tag changes take effect immediately.
 If another editor has the photo, the app shows the frame's refusal and checks
 the current tags without repeating the change.
 
-Under **Settings → Slideshow**, choose 1–168 whole hours between photos.
-The frame cycles through photos matching any selected tag (`favorite` by
-default). **Every photo** includes the whole gallery and remembers the selected
-tags. Only ready photos are shown. The card reports the next filename, due
-time, matching and ready counts, and any pause. Switching the schedule off
-leaves a refresh already in progress to finish.
+In **Settings → Slideshow**, tap **Start slideshow** to turn it on. You can
+set **Frequency** and **Photos** without starting it. The badge beside the
+title shows the current state. **Stop slideshow** keeps your choices and lets
+any refresh in progress finish.
+
+Choose a frequency or use **Custom…** for 1–168 whole hours between photos.
+Tap **Set interval** to save a custom value, or **Start slideshow** to save it
+and start in one step. The frame shows ready photos from **Favorites** by
+default. If you have other tags, **By tag** includes photos matching any
+selected tag. **All photos** includes the whole gallery and remembers the
+selected tags. The card shows how many photos are ready, what's next and
+when, or why the slideshow is paused.
 
 Editing a saved photo pauses the slideshow. **Finish editing** keeps the
 draft on this device across restarts and releases the edit lock. Use **Save
@@ -59,9 +65,10 @@ to frame** first to send adjustments. **Resume editing** requests access again.
 The app reads `GET /api/slideshow` on connection, gallery refresh, opening
 Settings, and after edits to tags or the schedule, lock release, and display
 jobs. It also checks every 30 seconds while Settings is visible and the app is
-active. **Refresh status** retries a failed read. Edits send only the changed
-setting. A frame without `settings.rotation_tags` shows an update notice and
-hides tag and slideshow controls. See the [Pixel and two-frame checks](../docs/validation/frame-slideshow.md).
+active. Tap the refresh icon beside **Slideshow** to retry a failed read.
+Edits send only changed settings. A frame without `settings.rotation_tags`
+shows an update notice and hides tag and slideshow controls. See the
+[Pixel and two-frame checks](../docs/validation/frame-slideshow.md).
 
 ## Build and install
 

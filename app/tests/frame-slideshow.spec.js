@@ -41,7 +41,7 @@ async function tagFrame(page, options = {}) {
       },
     };
   });
-  const images = [{filename:'beach.png', thumb_ready:true, tags:['beach', 'favorite']}, {filename:'saved.png', thumb_ready:true, tags:['kids']}];
+  const images = options.images || [{filename:'beach.png', thumb_ready:true, tags:['beach', 'favorite']}, {filename:'saved.png', thumb_ready:true, tags:['kids']}];
   const settings = {rotation_enabled:false, rotation_interval_hours:24, rotation_all_photos:false, rotation_tags:['favorite'],
     rotation_anchor_at:Date.now(), last_rotated_filename:null, last_flash_source:null};
   const frame = {images, settings, locked:false, ...options};
@@ -122,6 +122,8 @@ async function screenshot(page, name) {
     const card = page.locator('#slideshow-card');
     await card.evaluate(node => node.scrollIntoView({block:'center'}));
     await card.screenshot({path});
+  } else if (name.startsWith('slideshow-')) {
+    await page.screenshot({path});
   } else {
     await page.evaluate(() => scrollTo({top:0, behavior:'instant'}));
     await page.screenshot({path, fullPage:true, style:'.bottom-nav { position: static; }'});
@@ -199,38 +201,133 @@ test('tags stay as the frame has them while another editor has the photo, or whe
   await expect(page.locator('#tag-status')).toHaveText('');
 });
 
+test('six favorites and an hourly interval stay off until Start, then Stop keeps both settings', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  const images = Array.from({length:10}, (_, i) => ({filename:`Garden-${i + 1}.jpg`, thumb_ready:true, tags:i < 6 ? ['favorite'] : []}));
+  const frame = await tagFrame(page, {images});
+  frame.settings.rotation_anchor_at = Date.now() - 2 * 3600000;
+  await page.locator('#gallery-tab').click();
+  await expect(page.locator('#gallery .star')).toHaveCount(10);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.locator('#settings-tab').click();
+  const start = page.getByRole('button', {name:'Start slideshow'});
+  const stop = page.getByRole('button', {name:'Stop slideshow'});
+  const interval = page.getByLabel('Frequency', {exact:true});
+  await expect(page.getByRole('radio', {name:/Favorites/})).toBeChecked();
+  await expect(page.locator('#slideshow-tags')).toBeHidden();
+  await interval.selectOption('1');
+  await expect(start).toBeEnabled();
+  await expect(start).toBeInViewport();
+  await expect(page.locator('#slideshow-state')).toHaveText('Off');
+  await expect(page.locator('#slideshow-count')).toHaveText('6 favorites ready');
+  await expect(page.locator('#slideshow-status')).toContainText('right away');
+  expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_interval_hours:1}]);
+  await screenshot(page, 'slideshow-off');
+  await start.click();
+  await expect(stop).toBeEnabled();
+  await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await expect(page.locator('#slideshow-detail')).toBeHidden();
+  await expect(page.locator('#slideshow-next')).toContainText('Due now');
+  frame.settings.rotation_anchor_at = Date.now();
+  await page.getByRole('button', {name:'Refresh slideshow status'}).click();
+  await expect(page.locator('#slideshow-next')).not.toContainText('Due now');
+  await expect(page.locator('#slideshow-next')).toContainText('Garden-1.jpg');
+  await expect(page.locator('#slideshow-thumb')).toBeVisible();
+  expect(await page.locator('#slideshow-thumb').getAttribute('src')).toBe(await page.locator('#gallery .gallery-item[data-filename="Garden-1.jpg"] img').getAttribute('src'));
+  await screenshot(page, 'slideshow-on');
+  await stop.click();
+  await expect(start).toBeEnabled();
+  await expect(interval).toHaveValue('1');
+  await expect(page.locator('#slideshow-state')).toHaveText('Off');
+  expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_interval_hours:1}, {rotation_enabled:true}, {rotation_enabled:false}]);
+  expect(frame.calls('/flash')).toHaveLength(0);
+});
+
+test('an empty Favorites selection explains how to get started and recovers after starring a photo', async ({page}) => {
+  await page.setViewportSize({width:360, height:800});
+  const frame = await tagFrame(page, {images:[{filename:'rose.png', thumb_ready:true, tags:[]}]});
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-count')).toHaveText('No favorites yet');
+  await expect(page.locator('#slideshow-status')).toContainText('Star photos');
+  await screenshot(page, 'slideshow-empty');
+  await page.getByRole('radio', {name:'All photos'}).check();
+  await expect(page.locator('#slideshow-count')).toHaveText('1 photo ready');
+  await expect(page.locator('#slideshow-gallery')).toBeHidden();
+  await page.getByRole('radio', {name:/Favorites/}).check();
+  await expect(page.locator('#slideshow-count')).toHaveText('No favorites yet');
+  await page.getByRole('button', {name:'Start slideshow'}).click();
+  await expect(page.locator('#slideshow-state')).toHaveText('Waiting');
+  await page.getByRole('button', {name:'Open gallery'}).click();
+  await star(page, 'rose.png').click();
+  await expect(star(page, 'rose.png')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await expect(page.locator('#slideshow-count')).toHaveText('1 favorite ready');
+  expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_all_photos:true}, {rotation_all_photos:false}, {rotation_enabled:true}]);
+});
+
+test('Start saves valid custom hours in one request and an incomplete edit never blocks Stop', async ({page}) => {
+  const frame = await tagFrame(page);
+  frame.settings.rotation_anchor_at = Date.now() - 6 * 3600000;
+  await page.locator('#settings-tab').click();
+  const interval = page.locator('#slideshow-interval');
+  const hours = page.locator('#slideshow-hours');
+  const action = page.locator('#slideshow-enabled');
+  await interval.selectOption('custom');
+  await expect(page.locator('#slideshow-detail')).toContainText('First change');
+  await hours.fill('0'); await action.click();
+  await expect(page.locator('#slideshow-detail')).toContainText('1–168 whole hours');
+  expect(frame.calls('/api/settings/slideshow')).toHaveLength(0);
+  await hours.fill('5');
+  await expect(page.locator('#slideshow-detail')).toContainText('right away');
+  await interval.selectOption('24');
+  await expect(page.locator('#slideshow-detail')).toContainText('First change');
+  await interval.selectOption('custom');
+  await hours.fill('5');
+  await action.click();
+  await expect(action).toHaveText('Stop slideshow');
+  await expect(hours).toBeHidden();
+  await expect(interval).toHaveValue('5');
+  await expect(interval.locator('option:checked')).toHaveText('Every 5 hours');
+  await interval.selectOption('custom');
+  await hours.fill(''); await action.click();
+  await expect(action).toHaveText('Start slideshow');
+  expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:true, rotation_interval_hours:5}, {rotation_enabled:false}]);
+  await hours.fill('5'); await action.click();
+  await expect(hours).toBeHidden();
+  expect(frame.calls('/api/settings/slideshow').at(-1)).toEqual({rotation_enabled:true});
+});
+
 test('Settings turns the slideshow on, sets its interval and photos, and says what comes next', async ({page}) => {
   await page.setViewportSize({width:390, height:844});
   const frame = await tagFrame(page);
   await page.locator('#settings-tab').click();
-  await expect(page.locator('#slideshow-status')).toHaveText('The slideshow is off. 1 photo to show, 1 ready.');
-  await expect(page.locator('#slideshow-enabled')).not.toBeChecked();
+  await expect(page.locator('#slideshow-state')).toHaveText('Off');
+  await expect(page.locator('#slideshow-count')).toHaveText('1 favorite ready');
+  await expect(page.getByRole('button', {name:'Start slideshow'})).toBeInViewport();
   const interval = page.locator('#slideshow-interval');
   await expect(interval).toHaveValue('24');
   const choices = () => page.locator('#slideshow-tags input').evaluateAll(boxes => boxes.map(box => [box.value, box.checked, box.disabled]));
   expect(await choices()).toEqual([['beach', false, false], ['favorite', true, false], ['kids', false, false]]);
-  await page.locator('#slideshow-enabled').check();
-  await expect(page.locator('#slideshow-status')).toContainText('Next photo: beach.png, ');
-  // Commit on blur so the next checkbox click can't fire a second change.
-  await interval.fill('6'); await interval.blur();
+  await page.getByRole('button', {name:'Start slideshow'}).click();
+  await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await expect(page.locator('#slideshow-next')).toContainText('beach.png');
+  await interval.selectOption('6');
   await expect(interval).toBeEnabled();
   expect(frame.settings.rotation_interval_hours).toBe(6);
-  await interval.fill('0'); await interval.blur();
-  await expect(page.locator('#slideshow-message')).toHaveText('Choose a whole number of hours from 1 to 168.');
-  await expect(interval).toHaveValue('6');
   const box = tag => page.locator('#slideshow-tags').getByLabel(tag, {exact:true});
   await box('kids').check();
-  await expect(page.locator('#slideshow-status')).toContainText('2 photos to show, 2 ready.');
-  await box('favorite').uncheck();
-  await expect(page.locator('#slideshow-status')).toContainText('Next photo: saved.png, ');
+  await expect(page.locator('#slideshow-status')).toContainText('2 photos ready');
+  await box('★ Favorites').uncheck();
+  await expect(page.locator('#slideshow-status')).toContainText('saved.png');
   await screenshot(page, 'slideshow-settings');
   // The last tag can't be left out, since the slideshow needs one unless it shows every photo.
   await box('kids').click();
-  await expect(page.locator('#slideshow-message')).toHaveText('Choose at least one tag, or show every photo.');
+  await expect(page.locator('#slideshow-message')).toHaveText('Select at least one tag or choose All photos.');
   await expect(box('kids')).toBeChecked();
   await page.locator('#slideshow-all').check();
   // Waits for the status read after the change, since every input is disabled while it's sent.
-  await expect(page.locator('#slideshow-status')).toContainText('2 photos to show, 2 ready.');
+  await expect(page.locator('#slideshow-status')).toContainText('2 photos ready');
   expect(await choices()).toEqual([['beach', false, true], ['favorite', false, true], ['kids', true, true]]);
   // Each change sends only its own setting, so one made elsewhere to the others stays.
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:true}, {rotation_interval_hours:6},
@@ -262,8 +359,12 @@ test('Finish editing releases the pause and keeps the local draft through a rest
   await openPhoto(page);
   await page.locator('#brightness').fill('25'); await page.locator('#brightness').dispatchEvent('change');
   await page.locator('#settings-tab').click();
-  await expect(page.locator('#slideshow-status')).toContainText('Paused while a photo');
-  await page.locator('#choose-tab').click(); await page.locator('#finish-editing').click();
+  await expect(page.locator('#slideshow-state')).toHaveText('Paused');
+  await expect(page.locator('#slideshow-status')).toContainText('Your draft will be kept');
+  await page.getByRole('button', {name:'Finish editing'}).click();
+  await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await expect(page.locator('#slideshow-finish')).toBeHidden();
+  await page.locator('#choose-tab').click();
   await expect(page.locator('#lock-status')).toContainText('Editing finished');
   expect(frame.locked).toBe(false);
   const acquisitions = frame.calls('/api/lock-image').length;
@@ -272,7 +373,8 @@ test('Finish editing releases the pause and keeps the local draft through a rest
   await expect(page.locator('#brightness')).toHaveValue('25');
   for (const id of ['brightness', 'favorite', 'delete', 'send', 'save']) await expect(page.locator(`#${id}`)).toBeDisabled();
   await page.locator('#settings-tab').click();
-  await expect(page.locator('#slideshow-status')).toHaveText(/^Next photo: beach.png/);
+  await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await expect(page.locator('#slideshow-next')).toContainText('beach.png');
   expect(frame.calls('/api/lock-image')).toHaveLength(acquisitions);
   await page.locator('#choose-tab').click(); frame.denyLock = true;
   await page.getByRole('button', {name:'Resume editing'}).click();
@@ -282,6 +384,17 @@ test('Finish editing releases the pause and keeps the local draft through a rest
   await expect(page.locator('#favorite')).toBeEnabled();
   await expect(page.locator('#brightness')).toHaveValue('25');
   expect(frame.requests.some(r => r.path.startsWith('/api/upload-') || r.path === '/flash')).toBe(false);
+});
+
+test('a pause from another editor never offers to end their session', async ({page}) => {
+  const frame = await tagFrame(page, {locked:true});
+  frame.settings.rotation_enabled = true;
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-state')).toHaveText('Paused');
+  await expect(page.locator('#slideshow-detail')).toContainText('other device');
+  await expect(page.locator('#slideshow-finish')).toBeHidden();
+  await expect(page.locator('#slideshow-enabled')).toHaveText('Stop slideshow');
+  expect(frame.calls('/api/unlock-image')).toHaveLength(0);
 });
 
 test('an unavailable first status still allows tagging photos that report tags', async ({page}) => {
@@ -325,6 +438,7 @@ test('a disconnected orientation job clears the finished draft notice', async ({
   await page.locator('#finish-editing').click();
   await expect(page.locator('#lock-status')).toContainText('Editing finished');
   await page.locator('#settings-tab').click();
+  await page.locator('#orientation-card summary').click();
   await page.locator('#test-orientation').click();
   await expect(page.locator('#test-activity-title')).toHaveText('Refresh status unavailable');
   // A failed job poll disconnects Android. The website waits for the browser's offline event.
@@ -362,21 +476,27 @@ test('polling keeps partial interval input, patches just the changed field and s
   const interval = page.locator('#slideshow-interval');
   await expect(interval).toHaveValue('23');
   expect(reads()).toBe(2);
-  await interval.fill('168');
+  await interval.selectOption('custom');
+  const hours = page.locator('#slideshow-hours');
+  await hours.fill('168');
   frame.settings.rotation_enabled = true; frame.settings.rotation_interval_hours = 9;
   await page.clock.fastForward(31000);
-  await expect(page.locator('#slideshow-enabled')).toBeChecked();
-  await expect(interval).toHaveValue('168');
-  await interval.fill('23'); await interval.press('Tab');
-  await expect(interval).toHaveValue('9');
+  await expect(page.locator('#slideshow-enabled')).toHaveText('Stop slideshow');
+  await expect(hours).toHaveValue('168');
+  await hours.press('Tab');
   expect(frame.calls('/api/settings/slideshow')).toHaveLength(0);
-  await interval.fill('168');
-  await interval.press('Tab'); await expect(interval).toBeEnabled();
-  await expect.poll(() => frame.settings.rotation_interval_hours).toBe(168);
-  for (const hours of ['0', '169', '1.5']) {
-    await interval.fill(hours); await interval.press('Tab');
-    await expect(interval).toHaveValue('168');
+  await page.getByRole('button', {name:'Set interval'}).click();
+  await expect(interval).toHaveValue('168');
+  expect(frame.settings.rotation_interval_hours).toBe(168);
+  await interval.selectOption('custom');
+  for (const value of ['0', '169', '1.5', '']) {
+    await hours.fill(value);
+    await page.getByRole('button', {name:'Set interval'}).click();
+    await expect(hours).toBeVisible();
+    expect(await hours.evaluate(input => input.validity.valid)).toBe(false);
   }
+  await interval.selectOption('168');
+  await expect(hours).toBeHidden();
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_interval_hours:168}]);
   const setActive = active => page.evaluate(visible => {
     if (window.setActive) return window.setActive(visible);
@@ -402,17 +522,19 @@ test('a rejected save, a lost response and a status outage all recover without a
   const frame = await tagFrame(page, {failSave:true});
   await page.locator('#settings-tab').click();
   const enabled = page.locator('#slideshow-enabled'), status = page.locator('#slideshow-status');
-  await enabled.check();
+  await enabled.click();
   await expect(page.locator('#slideshow-message')).toHaveText('Storage is full');
-  await expect(enabled).not.toBeChecked();
+  await expect(enabled).toHaveText('Start slideshow');
   frame.failSave = false; frame.loseSaveResponse = true;
-  await enabled.check(); await expect(status).toContainText('Next photo');
+  await enabled.click(); await expect(status).toContainText('Next photo');
   await expect(page.locator('#slideshow-message')).toHaveText('Could not confirm save');
   frame.failStatus = true; await page.locator('#refresh-slideshow').click();
   await expect(status).toContainText('Could not read slideshow status');
+  await expect(page.locator('#slideshow-state')).toBeHidden();
+  await expect(page.locator('#slideshow-next')).toBeHidden();
   await expect(enabled).toBeDisabled();
   frame.failStatus = false; await page.locator('#refresh-slideshow').click();
-  await expect(enabled).toBeEnabled(); await expect(enabled).toBeChecked();
+  await expect(enabled).toBeEnabled(); await expect(enabled).toHaveText('Stop slideshow');
   await expect(page.locator('#frame-detail')).toContainText('Connected');
   expect(frame.calls('/api/settings/slideshow')).toHaveLength(2);
 });
@@ -424,12 +546,12 @@ test('only stopping is available during a tracked display refresh and does not c
   await expect(page.locator('#activity-title')).toContainText('Refreshing');
   await page.locator('#settings-tab').click();
   const enabled = page.locator('#slideshow-enabled');
-  await expect(enabled).toBeChecked(); await expect(enabled).toBeEnabled();
-  await expect(page.locator('#slideshow-status')).toContainText('lets the current refresh finish');
+  await expect(enabled).toHaveText('Stop slideshow'); await expect(enabled).toBeEnabled();
+  await expect(page.locator('#slideshow-status')).toContainText('even if you stop');
   for (const id of ['slideshow-interval', 'slideshow-all']) await expect(page.locator(`#${id}`)).toBeDisabled();
-  await enabled.uncheck();
-  await expect(page.locator('#slideshow-status')).toContainText('The slideshow is off.');
-  await expect(page.locator('#slideshow-status')).not.toContainText('Turning off the schedule');
+  await enabled.click();
+  await expect(page.locator('#slideshow-state')).toHaveText('Off');
+  await expect(page.locator('#slideshow-status')).toContainText('Finishing the current refresh.');
   await expect(enabled).toBeDisabled();
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:false}]);
   expect(frame.calls('/flash')).toHaveLength(1);
@@ -445,10 +567,10 @@ test('a job finishing during a stop request still rebuilds pending photos once',
   await expect(page.locator('#activity-title')).toContainText('Refreshing');
   await page.locator('#settings-tab').click();
   const enabled = page.locator('#slideshow-enabled');
-  await expect(enabled).toBeChecked();
+  await expect(enabled).toHaveText('Stop slideshow');
   let release;
   frame.holdSave = () => new Promise(resolve => {release = resolve;});
-  await enabled.uncheck();
+  await enabled.click();
   await expect.poll(() => Boolean(release)).toBe(true);
   frame.images[0].needs_processing = true;
   frame.jobStatus = 'Completed';
@@ -459,7 +581,7 @@ test('a job finishing during a stop request still rebuilds pending photos once',
   release();
   await expect.poll(() => frame.calls('/api/upload-dithered').length).toBe(2);
   await expect(enabled).toBeEnabled();
-  await expect(enabled).not.toBeChecked();
+  await expect(enabled).toHaveText('Start slideshow');
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:false}]);
   expect(frame.calls('/flash')).toHaveLength(1);
 });
@@ -546,7 +668,7 @@ test('gallery refresh updates readiness and long tags fit narrow and wide screen
   await expect.poll(() => frame.calls('/api/slideshow').length).toBe(2);
   await openPhoto(page);
   const fits = async width => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  for (const width of [360, 1280]) {
+  for (const width of [320, 360, 1280]) {
     await page.setViewportSize({width, height:900});
     await page.locator('#choose-tab').click(); await fits(width);
     await page.locator('#gallery-tab').click(); await page.locator('#gallery-filter').selectOption(tag);
@@ -557,5 +679,5 @@ test('gallery refresh updates readiness and long tags fit narrow and wide screen
   await page.locator('#choose-tab').click(); await page.locator('#finish-editing').click();
   await page.locator('#settings-tab').click();
   await expect(page.locator('#slideshow-status')).toContainText('need processing');
-  await expect(page.locator('#slideshow-status')).toContainText('1 photo to show, 0 ready.');
+  await expect(page.locator('#slideshow-status')).toContainText('0 of 1 favorite ready');
 });
