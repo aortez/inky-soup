@@ -38,7 +38,7 @@
         <details class="help"><summary>Need a hand connecting?</summary><p>Allow the browser to access devices on your local network. On Android, Chrome also needs Nearby devices permission. Guest WiFi may prevent your phone and frame from finding each other.</p><p>Your frame may need a software update to connect here. You can still open its address directly to use the original interface.</p></details>
       </details>
       <section id="editor-panel" aria-labelledby="editor-heading">
-        <div class="section-heading"><div><p class="eyebrow">MAKE IT YOURS</p><h1 id="editor-heading">A new view.</h1></div><button id="pick-photo" class="secondary" disabled>Choose photo <span aria-hidden="true">＋</span></button></div>
+        <div class="section-heading"><h1 id="editor-heading">Edit photo</h1><button id="pick-photo" class="secondary" disabled>Choose photo <span aria-hidden="true">＋</span></button></div>
         <input id="photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
         <div id="preview-tabs" class="preview-tabs" role="group" aria-label="Photo preview" hidden><button id="preview-before" aria-pressed="false">Before dithering</button><button id="preview-display" aria-pressed="true">Display colors</button></div>
         <div id="photo-stage" class="photo-stage">
@@ -48,11 +48,6 @@
         <div class="preview-caption"><span id="draft-name">Your next favorite view</span><span id="dimensions"></span></div>
         <p id="preview-status" class="status" role="status"></p>
         <div id="editor" hidden>
-          <div id="lock-notice" class="lock-notice" hidden>
-            <p id="lock-status" role="status"></p>
-            <button id="finish-editing" type="button" hidden>Finish editing</button>
-            <button id="retry-edit" type="button" hidden>Try editing again</button>
-          </div>
           <section id="photo-tags" class="photo-tags" hidden aria-labelledby="photo-tags-heading">
             <div class="tags-heading"><div><strong id="photo-tags-heading">Tags</strong><small>Saved on the frame right away.</small></div><button id="favorite" class="star" type="button" aria-pressed="false" aria-label="Favorite">☆</button></div>
             <ul id="tag-list" class="tag-list"></ul>
@@ -61,6 +56,7 @@
             <p id="tag-status" class="status danger" role="status"></p>
           </section>
           <div class="adjustments">
+            <div class="adjustments-heading"><strong>Adjustments</strong><span id="draft-status" role="status" hidden>Unsaved changes</span></div>
             <label>Photo rotation<select id="photo_rotation_degrees"><option value="0">Original · 0°</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">270° clockwise</option></select></label>
             <label>Composition<select id="fit"><option value="contain">Show whole photo</option><option value="cover">Fill the frame</option></select></label>
             <label for="saturation">Color matching <output id="saturation-value">0.5</output><input id="saturation" type="range" min="0" max="1" step="0.1" value="0.5"></label>
@@ -79,6 +75,7 @@
           <section id="activity" class="activity" hidden aria-live="polite" aria-atomic="true">
             <div id="send-progress" class="refresh-progress" role="progressbar" aria-label="Photo transfer and display refresh" aria-valuemin="0" aria-valuemax="1" hidden><span aria-hidden="true"></span></div>
             <strong id="activity-title"></strong><p id="activity-detail"></p>
+            <button id="save-copy" type="button" class="secondary" hidden>Save a copy</button>
             <details id="job-details" hidden><summary>Refresh details</summary><p id="job-info"></p></details>
             <button id="retry-status" class="text-button" hidden>Check again</button>
           </section>
@@ -122,7 +119,6 @@
           <p id="slideshow-message" class="status danger" role="alert"></p>
           <div id="slideshow-controls" class="slideshow-controls" hidden>
             <div class="slideshow-actions">
-              <button id="slideshow-finish" type="button" aria-describedby="slideshow-detail" hidden>Finish editing</button>
               <button id="slideshow-gallery" type="button" hidden>Open gallery</button>
               <button id="slideshow-enabled" type="button" aria-describedby="slideshow-status" disabled>Start slideshow</button>
             </div>
@@ -190,7 +186,7 @@
         </div>
       </section>
     </main>
-    <nav class="bottom-nav" aria-label="App views"><button id="choose-tab" aria-current="page"><span aria-hidden="true">▧</span> Create</button><button id="gallery-tab"><span aria-hidden="true">▦</span> On frame</button><button id="settings-tab"><span aria-hidden="true">⚙</span> Settings</button></nav>
+    <nav class="bottom-nav" aria-label="App views"><button id="choose-tab" aria-current="page"><span aria-hidden="true">▧</span> Edit</button><button id="gallery-tab"><span aria-hidden="true">▦</span> On frame</button><button id="settings-tab"><span aria-hidden="true">⚙</span> Settings</button></nav>
   </div>
   <dialog id="delete-dialog" aria-labelledby="delete-heading"><h2 id="delete-heading">Delete this photo?</h2><p id="delete-name"></p><p>This removes the photo and its saved versions from the frame. The image currently on the display stays until the next refresh.</p><div class="dialog-actions"><button id="cancel-delete" class="secondary">Keep photo</button><button id="confirm-delete" class="danger-button">Delete photo</button></div></dialog>
   <dialog id="setup-dialog" aria-labelledby="setup-name">

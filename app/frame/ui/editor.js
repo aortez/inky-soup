@@ -10,7 +10,12 @@ import {activity, controls, showView, renderPreview} from './render.js';
 
 export async function useDraft(draft) {
   draft = {...draft, ...imageSettings(draft)};
+  // Older drafts had no snapshot. Keep their initial settings as the safest
+  // baseline so later local adjustments cannot mask a change on the frame.
+  delete draft.editing_finished;
+  if (draft.sourceFilename && !draft.sourceSettings) draft.sourceSettings = imageSettings(draft);
   state.draft = draft;
+  if (!state.job) el.activity.hidden = true;
   el['draft-name'].textContent = draft.name;
   for (const id of settingIds) el[id].value = String(draft[id]);
   for (const id of ['saturation', 'brightness', 'contrast']) el[`${id}-value`].value = draft[id];

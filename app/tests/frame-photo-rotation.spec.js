@@ -99,6 +99,7 @@ test('accepted photo revision survives a partial upload and retry', async ({page
   const f = await frame(page,{failThumb:true}); await choose(page,f.file);
   await page.locator('#photo_rotation_degrees').selectOption('180'); await expect(page.locator('#save')).toBeEnabled();
   await page.locator('#save').click(); await expect(page.locator('#activity-detail')).toContainText('Thumbnail interrupted');
+  await expect(page.locator('#draft-status')).toBeVisible();
   await expect(page.locator('#save')).toBeEnabled(); await page.locator('#save').click();
   await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
   expect(f.requests.filter(r=>r.path==='/upload')).toHaveLength(1);
@@ -243,6 +244,18 @@ for (const identity of ['copied', 'deleted']) {
   });
 }
 
+test('retrying a failed rebuild uses the latest rotation instead of replaying its old receipt', async ({page}) => {
+  const f = await frame(page,{pending:true,failRotation:'before'});
+  await expect(page.locator('#import-summary')).toContainText('1 failed');
+  f.photos[0].photo_rotation_degrees = 90;
+  f.photos[0].photo_rotation_revision++;
+  await page.locator('#retry-imports').click();
+  await expect(page.locator('#import-summary')).toContainText('1 of 1 saved');
+  const rotations = f.requests.filter(r => r.path === '/api/settings/photo-rotation');
+  expect(rotations).toHaveLength(2);
+  expect(JSON.parse(rotations[1].body)).toMatchObject({photo_rotation_degrees:90, expected_revision:5});
+});
+
 test('regenerating a saved photo keeps its source rotation and rejects stale edits', async ({page}) => {
   const f = await frame(page,{pending:true});
   await expect(page.locator('#import-summary')).toContainText('1 of 1 saved');
@@ -252,6 +265,7 @@ test('regenerating a saved photo keeps its source rotation and rejects stale edi
   await page.locator('#photo_rotation_degrees').selectOption('90'); await expect(page.locator('#save')).toBeEnabled();
   const uploads = f.requests.filter(r=>r.path.startsWith('/api/upload-')).length;
   await page.locator('#save').click(); await expect(page.locator('#activity-detail')).toContainText('rotated elsewhere');
+  await expect(page.locator('#save-copy')).toBeEnabled();
   expect(f.requests.filter(r=>r.path.startsWith('/api/upload-'))).toHaveLength(uploads);
 });
 

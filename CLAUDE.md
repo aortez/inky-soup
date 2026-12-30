@@ -152,10 +152,10 @@ the cleanup worker. Derived uploads, photo rotation, flashing and deletion requi
 the caller's unexpired edit lock, and deletion also refuses a queued or refreshing
 photo. Tag changes need no edit lock of their own, since they change no pixels or
 image settings, but are refused while another session holds one. A queued photo can
-still be saved, because its job displays a snapshot. `/upload` has no session field:
-released Frame apps send a new original without the session they hold, so checking
-it needs a client release first. The locks coordinate cooperating editors; the API
-is unauthenticated.
+still be saved, because its job displays a snapshot. `/upload` accepts the
+optional `submission.session_id` field. Replacing a reserved original requires
+the owner's ID. Older apps can submit a brand-new filename without the field.
+The locks coordinate cooperating clients. The API is unauthenticated.
 
 Mount orientation is 0/90/180/270 degrees clockwise, viewed from the front.
 `/api/display-config` returns logical editing dimensions in `width`/`height`,
@@ -256,9 +256,15 @@ browser client, just as for mounting changes.
 The shared Android and web editor and gallery star photos and apply tags.
 Settings filters the schedule by any selected tag or by every photo and polls
 the status every 30 seconds while visible. Older frames without
-`settings.rotation_tags` show an update notice. **Finish editing** persists
-`editing_finished` with the local draft before releasing its lock. Reconnects
-and imports respect that choice until the user resumes editing. A tag write
+`settings.rotation_tags` show an update notice. Opening or restoring a draft
+and making adjustments are local. The app takes a short photo lease for each
+save, display submission, rebuild or deletion and releases it even on failure.
+With the lease held, it compares the source adjustments saved in the draft to
+`/api/images` before writing. The app also checks `original_version` (inode,
+change time and size from the gallery or upload response). The server publishes
+replacements with an atomic rename. If either side lacks a version, the app
+checks the original bytes instead. A conflict leaves **Save a copy** available.
+Tags are independent of that snapshot and take effect immediately. A tag write
 supersedes pending gallery reads. Failed writes trigger a read of the saved
 state without retrying the write.
 

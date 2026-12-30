@@ -9,6 +9,7 @@ import {getPhoto} from '../services/frame-client.js';
 import {describeUpdate, updateBlockReason} from '../core/app-update.js';
 
 export function activity(title, detail = '', error = false, progress = 'none', target = 'editor') {
+  if (target === 'editor') el['save-copy'].hidden = true;
   const prefix = target === 'test-card' ? 'test-' : '';
   el[`${prefix}activity`].hidden = false;
   el[`${prefix}activity`].dataset.error = String(error);
@@ -72,8 +73,7 @@ export function controls() {
     button.disabled = !can('open') || !state.connected;
   }
   const existing = state.draft?.sourceFrame === state.frame?.base && state.draft?.sourceFilename;
-  const readOnly = Boolean(existing && state.connected && !state.lock?.owned);
-  for (const id of settingIds) el[id].disabled = !can('adjust') || readOnly;
+  for (const id of settingIds) el[id].disabled = !can('adjust');
   el.photo_rotation_degrees.disabled ||= !state.config?.photo_rotation_supported;
   const orientationChanged = state.connected && Number(el.orientation.value) !== state.config?.rotation_degrees;
   el['orientation-size'].textContent = !state.connected ? 'Connect a frame to adjust'
@@ -81,21 +81,14 @@ export function controls() {
   el['orientation-changes'].hidden = !orientationChanged;
   el['orientation-test'].hidden = !state.connected || !state.config?.orientation_test_supported || orientationChanged;
   el['test-orientation'].disabled = !can('test-card') || el['orientation-test'].hidden;
-  el.send.disabled = !can('store') || readOnly || !state.prepared || !state.connected;
+  el.send.disabled = !can('store') || !state.prepared || !state.connected;
   el.save.disabled = el.send.disabled;
+  el['draft-status'].hidden = !state.draft || Boolean(existing && state.draft.sourceComplete !== false && state.draft.sourceSettings
+    && settingIds.every(id => state.draft[id] === state.draft.sourceSettings[id]));
+  el['save-copy'].disabled = el.save.disabled || !existing;
+  if (!existing) el['save-copy'].hidden = true;
   el.delete.hidden = !existing;
-  el.delete.disabled = !can('delete') || readOnly || !state.connected;
-  const finished = existing && state.connected && state.draft.editing_finished && !state.lock;
-  el['finish-editing'].hidden = !existing || !state.lock?.owned;
-  const lockDisabled = !can('lock') || !state.connected || state.connecting;
-  el['finish-editing'].disabled = lockDisabled;
-  el['retry-edit'].disabled = lockDisabled;
-  el['retry-edit'].textContent = finished ? 'Resume editing' : 'Try editing again';
-  if (finished) {
-    el['lock-notice'].hidden = false; el['lock-notice'].dataset.readOnly = 'false';
-    el['lock-status'].textContent = 'Editing finished. Your draft is kept on this phone.';
-    el['retry-edit'].hidden = false;
-  } else if (!state.lock) el['lock-notice'].hidden = true;
+  el.delete.disabled = !can('delete') || !state.connected;
   el['add-photos'].disabled = !can('import') || !state.connected;
   el['retry-imports'].disabled = !can('import') || !state.connected;
   el.orientation.disabled = !can('orientation') || !state.connected || !state.config?.orientation_supported;
@@ -176,8 +169,7 @@ export function renderTags() {
   replaceList(el['tag-list'], others.join(','), () => others.map(tagChip));
   const suggestions = knownTags(state.images).filter(tag => tag !== FAVORITE && !tags.includes(tag));
   replaceList(el['tag-suggestions'], suggestions.join(','), () => suggestions.map(tag => new Option(tag)));
-  // Like its adjustments, a photo's tags are read only while another editor has it.
-  const locked = !allowed(state, 'tag') || !state.connected || !state.lock?.owned;
+  const locked = !allowed(state, 'tag') || !state.connected;
   for (const control of [el.favorite, el['tag-input'], el['add-tag'], ...el['tag-list'].querySelectorAll('button')]) control.disabled = locked;
 }
 
@@ -240,7 +232,6 @@ export function renderSlideshow(values = false) {
   const hours = el['slideshow-hours'];
   const summary = available ? describeSlideshow(status, {
     refreshing:Boolean(state.job),
-    editing:state.lock?.owned,
     customHours:!state.slideshowIntervalDirty ? undefined : hours.validity.valid ? hours.valueAsNumber : null,
   }) : null;
   const badge = el['slideshow-state'];
@@ -276,8 +267,6 @@ export function renderSlideshow(values = false) {
   for (const input of el['slideshow-controls'].querySelectorAll('input, select, button[type=submit]')) input.disabled = locked;
   for (const input of el['slideshow-tags'].querySelectorAll('input')) input.disabled ||= settings.rotation_all_photos;
   el['slideshow-gallery'].hidden = !available || status.matching_count > 0;
-  el['slideshow-finish'].hidden = !summary?.finish;
-  el['slideshow-finish'].disabled = el['finish-editing'].disabled;
 }
 
 export function showView(view) {
@@ -301,7 +290,7 @@ export async function renderGallery(select) {
   renderNextPhoto(null);
   el.gallery.replaceChildren();
   el['gallery-empty'].hidden = Boolean(state.images.length);
-  el['gallery-empty'].textContent = 'Your first photo belongs here. Choose one in Create.';
+  el['gallery-empty'].textContent = 'Your first photo belongs here. Choose one in Edit.';
   renderTags();
   // Load thumbnails in small batches so a large library does not overwhelm a Pi Zero.
   const entries = state.images.slice().reverse();

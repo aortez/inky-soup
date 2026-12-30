@@ -62,7 +62,7 @@ async function tagFrame(page, options = {}) {
     requests.push({path, body});
     const fail = (message, status = 500) => route.fulfill({status, json:{success:false, message}});
     let result = {success:true};
-    if (path.startsWith('/images/')) return route.fulfill({contentType:'image/png', body:source});
+    if (path.startsWith('/images/')) return route.fulfill({contentType:'image/png', body:frame.replacement || source});
     if (path === '/api/device') result = {id:'a'.repeat(32), instance_id:'b'.repeat(32), name:'Test frame', api_version:1, capabilities:['device-identity-v1']};
     else if (path === '/api/display-config') result = config;
     else if (path === '/api/images') {
@@ -71,6 +71,10 @@ async function tagFrame(page, options = {}) {
         const hold = frame.holdGallery; frame.holdGallery = null;
         if (await hold() === 'fail') return fail('Old gallery failed');
       }
+    } else if (path === '/upload') {
+      const filename = /filename="([^"]+)"/.exec(request.postData())[1];
+      images.push({filename,thumb_ready:true,tags:[]});
+      result = {success:true,filename};
     } else if (path === '/api/lock-image') {
       if (body.refresh_only && frame.holdRenewal) {
         await frame.holdRenewal();
@@ -137,8 +141,6 @@ test('the editor adds, removes and stars tags, and the gallery stars photos and 
   await page.setViewportSize({width:390, height:844});
   await page.clock.install();
   const frame = await tagFrame(page); await openPhoto(page);
-  const session = frame.calls('/api/lock-image')[0].session_id;
-  expect(session).toBeTruthy();
   expect(await chips(page)).toEqual(['kids']);
   expect(await page.locator('#tag-suggestions option').evaluateAll(options => options.map(option => option.value))).toEqual(['beach']);
   await expect(page.locator('#favorite')).toHaveAttribute('aria-pressed', 'false');
@@ -147,10 +149,10 @@ test('the editor adds, removes and stars tags, and the gallery stars photos and 
   await expect.poll(() => chips(page)).toEqual(['beach', 'kids', 'sunset']);
   await expect(page.locator('#tag-input')).toHaveValue('');
   await screenshot(page, 'photo-tags');
-  // A render, such as after renewing the edit lock, keeps a tag focused.
+  // Idle time in the editor doesn't claim the photo or steal focus.
   await page.getByRole('button', {name:'Remove tag kids'}).focus();
   await page.clock.fastForward(11000);
-  await expect.poll(() => frame.calls('/api/lock-image').length).toBe(2);
+  expect(frame.calls('/api/lock-image')).toHaveLength(0);
   await expect(page.getByRole('button', {name:'Remove tag kids'})).toBeFocused();
   await page.getByRole('button', {name:'Remove tag kids'}).click();
   await expect.poll(() => chips(page)).toEqual(['beach', 'sunset']);
@@ -158,7 +160,9 @@ test('the editor adds, removes and stars tags, and the gallery stars photos and 
   await expect(star(page, 'saved.png')).toHaveAttribute('aria-pressed', 'true');
   await star(page, 'beach.png').click(); await expect(star(page, 'beach.png')).toHaveAttribute('aria-pressed', 'false');
   await screenshot(page, 'gallery-tags');
-  // The editor holds the photo's edit lock, and its session lets the change pass.
+  expect(frame.calls('/api/lock-image')).toHaveLength(0);
+  const session = frame.calls('/api/settings/tags')[0].session_id;
+  expect(session).toBeTruthy();
   expect(frame.calls('/api/settings/tags')).toEqual([
     {filename:'saved.png', session_id:session, add:['favorite']},
     {filename:'saved.png', session_id:session, add:['Sunset', 'Beach']},
@@ -178,24 +182,21 @@ test('the editor adds, removes and stars tags, and the gallery stars photos and 
   expect(frame.requests.filter(request => request.path === '/flash' || request.path === '/upload' || request.path.startsWith('/api/upload-'))).toHaveLength(0);
 });
 
-test('tags stay as the frame has them while another editor has the photo, or when the frame refuses a change', async ({page}) => {
+test('a refused tag change can be retried without disabling local adjustments', async ({page}) => {
   const frame = await tagFrame(page, {denyLock:true}); await openPhoto(page);
-  await expect(page.locator('#lock-status')).toContainText('Read only');
-  for (const id of ['favorite', 'tag-input', 'add-tag']) await expect(page.locator(`#${id}`)).toBeDisabled();
-  await expect(page.getByRole('button', {name:'Remove tag kids'})).toBeDisabled();
-  frame.denyLock = false; await page.locator('#retry-edit').click(); await expect(page.locator('#favorite')).toBeEnabled();
+  await expect(page.getByRole('button', {name:'Remove tag kids'})).toBeEnabled();
   frame.refusal = 'Another editor has this photo open';
   await page.locator('#favorite').click();
-  await expect(page.locator('#tag-status')).toHaveText('Another editor has this photo open');
+  await expect(page.locator('#tag-status')).toContainText('Another device is updating');
   await expect(page.locator('#favorite')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#save')).toBeDisabled();
-  await expect(page.locator('#tag-input')).toBeDisabled();
+  await expect(page.locator('#save')).toBeEnabled();
+  await expect(page.locator('#tag-input')).toBeEnabled();
   await page.locator('#gallery-tab').click(); await star(page, 'beach.png').click();
-  await expect(page.locator('#gallery-status')).toHaveText('Another editor has this photo open');
+  await expect(page.locator('#gallery-status')).toContainText('Another device is updating');
   await expect(star(page, 'beach.png')).toHaveAttribute('aria-pressed', 'true');
   expect(frame.images.map(image => image.tags)).toEqual([['beach', 'favorite'], ['kids']]);
   // A change the frame accepts clears the refusal.
-  frame.refusal = null; await page.locator('#choose-tab').click(); await page.locator('#retry-edit').click();
+  frame.refusal = null; await page.locator('#choose-tab').click();
   await page.locator('#favorite').click();
   await expect(page.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#tag-status')).toHaveText('');
@@ -353,54 +354,76 @@ for (const older of ['tags', 'slideshow']) {
   });
 }
 
-test('Finish editing releases the pause and keeps the local draft through a restart', async ({page}) => {
+test('an open photo and a restored local draft leave the slideshow running', async ({page}) => {
   await page.setViewportSize({width:390, height:844});
+  await page.clock.install();
   const frame = await tagFrame(page);
   frame.settings.rotation_enabled = true;
   await openPhoto(page);
-  const finish = page.getByRole('button', {name:'Finish editing'});
-  await expect(finish).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(page.locator('#draft-status')).toBeHidden();
   await page.locator('#brightness').fill('25'); await page.locator('#brightness').dispatchEvent('change');
-  await page.locator('#settings-tab').click();
-  await expect(page.locator('#slideshow-state')).toHaveText('Paused');
-  await expect(page.locator('#slideshow-status')).toContainText('Your draft will be kept');
-  await expect(finish).toBeInViewport({ratio:1});
-  await expect(finish).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  const stop = page.getByRole('button', {name:'Stop slideshow'});
-  expect((await finish.boundingBox()).width).toBe((await stop.boundingBox()).width);
-  await screenshot(page, 'slideshow-paused');
-  await finish.click();
-  await expect(page.locator('#slideshow-state')).toHaveText('On');
-  await expect(page.locator('#slideshow-finish')).toBeHidden();
-  await page.locator('#choose-tab').click();
-  await expect(page.locator('#lock-status')).toContainText('Editing finished');
-  expect(frame.locked).toBe(false);
-  const acquisitions = frame.calls('/api/lock-image').length;
-  await page.reload(); await expect(page.locator('#frame-detail')).toContainText('Connected');
-  await expect(page.locator('#lock-status')).toContainText('Editing finished');
-  await expect(page.locator('#brightness')).toHaveValue('25');
-  for (const id of ['brightness', 'favorite', 'delete', 'send', 'save']) await expect(page.locator(`#${id}`)).toBeDisabled();
+  await expect(page.locator('#save')).toBeEnabled();
   await page.locator('#settings-tab').click();
   await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await page.clock.fastForward(61000);
   await expect(page.locator('#slideshow-next')).toContainText('beach.png');
-  expect(frame.calls('/api/lock-image')).toHaveLength(acquisitions);
-  await page.locator('#choose-tab').click(); frame.denyLock = true;
-  await page.getByRole('button', {name:'Resume editing'}).click();
-  await expect(page.locator('#lock-status')).toContainText('Read only');
-  await expect(page.locator('#favorite')).toBeDisabled();
-  frame.denyLock = false; await page.locator('#retry-edit').click();
-  await expect(page.locator('#favorite')).toBeEnabled();
+  await page.reload(); await expect(page.locator('#frame-detail')).toContainText('Connected');
   await expect(page.locator('#brightness')).toHaveValue('25');
-  expect(frame.requests.some(r => r.path.startsWith('/api/upload-') || r.path === '/flash')).toBe(false);
+  await expect(page.locator('#draft-status')).toHaveText('Unsaved changes');
+  await expect(page.locator('#draft-status')).toBeVisible();
+  await expect(page.locator('#preview-status')).toContainText('Ready.');
+  await screenshot(page, 'draft');
+  for (const id of ['brightness', 'favorite', 'delete', 'send', 'save']) await expect(page.locator(`#${id}`)).toBeEnabled();
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-state')).toHaveText('On');
+  await expect(page.getByRole('button', {name:/Finish editing|Resume editing/})).toHaveCount(0);
+  expect(frame.calls('/api/lock-image')).toHaveLength(0);
+  await page.getByRole('button', {name:'Edit',exact:true}).click();
+  await page.locator('#save').click();
+  await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
+  await expect(page.locator('#draft-status')).toBeHidden();
+  await page.clock.fastForward(31000);
+  expect(frame.calls('/api/lock-image')).toHaveLength(1);
+  expect(frame.calls('/api/unlock-image')).toEqual(frame.calls('/api/lock-image'));
+  expect(frame.locked).toBe(false);
+  expect(frame.calls('/flash')).toHaveLength(0);
 });
 
-test('a pause from another editor never offers to end their session', async ({page}) => {
+test('Save a copy preserves both versions after a conflicting display request', async ({page}) => {
+  const frame = await tagFrame(page); await openPhoto(page);
+  await page.locator('#fit').selectOption('cover');
+  frame.images[1].brightness = 40;
+  await page.locator('#send').click();
+  await expect(page.locator('#activity-title')).toHaveText('Photo changed on the frame');
+  await expect(page.locator('#save-copy')).toBeVisible();
+  expect(frame.locked).toBe(false);
+  expect(frame.calls('/api/upload-cache')).toHaveLength(0);
+  await page.locator('#save-copy').click();
+  await expect(page.locator('#activity-title')).toHaveText('Copy saved.');
+  expect(frame.images[1].brightness).toBe(40);
+  expect(frame.images).toHaveLength(3);
+  expect(frame.calls('/api/lock-image')[1].filename).toBe(frame.images[2].filename);
+  expect(frame.calls('/api/upload-dithered')).toHaveLength(1);
+  expect(frame.calls('/flash')).toHaveLength(0);
+  expect(frame.locked).toBe(false);
+});
+
+test('older frames detect a replaced original even with the same byte length', async ({page}) => {
+  const frame = await tagFrame(page); await openPhoto(page);
+  frame.replacement = Buffer.from((await fixturePhoto(page)).buffer);
+  frame.replacement[frame.replacement.length - 1] ^= 1;
+  await page.locator('#save').click();
+  await expect(page.locator('#activity-detail')).toContainText('original photo was replaced');
+  expect(frame.locked).toBe(false);
+  expect(frame.calls('/api/upload-cache')).toHaveLength(0);
+});
+
+test('a photo update on another device explains the temporary pause', async ({page}) => {
   const frame = await tagFrame(page, {locked:true});
   frame.settings.rotation_enabled = true;
   await page.locator('#settings-tab').click();
   await expect(page.locator('#slideshow-state')).toHaveText('Paused');
-  await expect(page.locator('#slideshow-detail')).toContainText('other device');
-  await expect(page.locator('#slideshow-finish')).toBeHidden();
+  await expect(page.locator('#slideshow-detail')).toContainText('photo update');
   await expect(page.locator('#slideshow-enabled')).toHaveText('Stop slideshow');
   expect(frame.calls('/api/unlock-image')).toHaveLength(0);
 });
@@ -423,28 +446,27 @@ test('an unavailable first status still allows tagging photos that report tags',
   await expect(page.locator('#gallery .star:visible')).toHaveCount(0);
 });
 
-test('a late renewal error cannot overwrite a tag lock refusal', async ({page}) => {
+test('a failed renewal during a slow write stops the remaining uploads and releases the photo', async ({page}) => {
   await page.clock.install();
   const frame = await tagFrame(page); await openPhoto(page);
   let release;
-  frame.holdRenewal = () => new Promise(resolve => {release = resolve;});
-  await page.clock.fastForward(11000);
+  frame.holdGallery = () => new Promise(resolve => {release = resolve;});
+  frame.holdRenewal = async () => {};
+  await page.locator('#save').click();
   await expect.poll(() => Boolean(release)).toBe(true);
-  frame.refusal = 'Another editor has this photo open';
-  await page.locator('#favorite').click();
-  await expect(page.locator('#tag-status')).toHaveText(frame.refusal);
   const response = page.waitForResponse(r => r.url().endsWith('/api/lock-image'));
-  release(); await (await response).finished();
   await page.clock.fastForward(11000);
-  await expect(page.locator('#lock-status')).toContainText('Read only. Another editor');
-  await expect(page.locator('#favorite')).toBeDisabled();
-  expect(frame.calls('/api/lock-image')).toHaveLength(2);
+  await (await response).finished();
+  release();
+  await expect(page.locator('#activity-detail')).toContainText('Renewal failed');
+  expect(frame.calls('/api/lock-image')[1].refresh_only).toBe(true);
+  expect(frame.calls('/api/unlock-image')).toHaveLength(1);
+  expect(frame.calls('/api/upload-cache')).toHaveLength(0);
+  await expect(page.locator('#brightness')).toBeEnabled();
 });
 
-test('a disconnected orientation job clears the finished draft notice', async ({page}) => {
-  await tagFrame(page, {failJob:true}); await openPhoto(page);
-  await page.locator('#finish-editing').click();
-  await expect(page.locator('#lock-status')).toContainText('Editing finished');
+test('a disconnected orientation job preserves the local draft', async ({page}) => {
+  const frame = await tagFrame(page, {failJob:true}); await openPhoto(page);
   await page.locator('#settings-tab').click();
   await page.locator('#orientation-card summary').click();
   await page.locator('#test-orientation').click();
@@ -452,22 +474,22 @@ test('a disconnected orientation job clears the finished draft notice', async ({
   // A failed job poll disconnects Android. The website waits for the browser's offline event.
   if (!test.info().project.metadata.android) await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.locator('#choose-tab').click();
-  await expect(page.locator('#lock-notice')).toBeHidden();
+  await expect(page.locator('#draft-name')).toHaveText('saved.png');
+  expect(frame.calls('/api/lock-image')).toHaveLength(0);
 });
 
 test('uncertain tag changes reconcile without replaying writes, even after a concurrent edit', async ({page}) => {
   const frame = await tagFrame(page); await openPhoto(page);
   frame.images[1].tags = ['garden']; frame.refusal = 'Another editor has this photo open';
   await page.locator('#tag-input').fill('family'); await page.locator('#add-tag').click();
-  await expect(page.locator('#tag-status')).toHaveText(frame.refusal);
+  await expect(page.locator('#tag-status')).toContainText('Another device is updating');
   expect(await chips(page)).toEqual(['garden']);
   await expect(page.locator('#tag-input')).toHaveValue('family');
   frame.refusal = null; frame.loseTagResponse = true;
-  await page.locator('#retry-edit').click();
   await page.locator('#favorite').click();
   await expect(page.locator('#tag-status')).toHaveText('Response lost after saving');
   await expect(page.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => frame.calls('/api/slideshow').length).toBe(4);
+  await expect.poll(() => frame.calls('/api/slideshow').length).toBe(3);
   expect(frame.calls('/api/settings/tags')).toHaveLength(2);
   await page.locator('#gallery-tab').click(); await page.getByRole('button', {name:'beach.png', exact:true}).click();
   await expect(page.locator('#tag-input')).toHaveValue('');
@@ -643,26 +665,33 @@ test('a late gallery response cannot undo a confirmed tag change', async ({page}
   await expect(star(page, 'saved.png')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('a local draft write failure keeps edit ownership until Finish editing succeeds', async ({page}) => {
+test('persistent local storage failures cannot interrupt a frame save or display', async ({page}) => {
   const frame = await tagFrame(page); await openPhoto(page);
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, ...args) {
-      if (this.name === 'drafts' && value.editing_finished) {
-        IDBObjectStore.prototype.put = put;
+      if (this.name === 'drafts' && value.brightness === 25) {
         throw new DOMException('Full', 'QuotaExceededError');
       }
       return put.call(this, value, ...args);
     };
   });
-  await page.locator('#finish-editing').click();
-  await expect(page.locator('#lock-status')).toContainText('Could not keep your draft');
-  expect(frame.locked).toBe(true);
-  expect(frame.calls('/api/unlock-image')).toHaveLength(0);
+  await page.locator('#brightness').fill('25'); await page.locator('#brightness').dispatchEvent('change');
+  await expect(page.locator('#activity-title')).toHaveText('Draft is open');
+  expect(frame.calls('/api/lock-image')).toHaveLength(0);
   await expect(page.locator('#save')).toBeEnabled();
-  await page.locator('#finish-editing').click();
-  await expect(page.locator('#lock-status')).toContainText('Editing finished');
-  expect(frame.calls('/api/unlock-image')).toHaveLength(1);
+  await expect(page.locator('#brightness')).toHaveValue('25');
+  await page.locator('#save').click();
+  await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
+  expect(frame.locked).toBe(false);
+  expect(frame.calls('/api/upload-dithered')).toHaveLength(1);
+  frame.images[1].brightness = 25;
+  frame.jobStatus = 'Completed';
+  await page.locator('#send').click();
+  await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  expect(frame.calls('/api/upload-dithered')).toHaveLength(2);
+  expect(frame.calls('/flash')).toHaveLength(1);
+  expect(frame.locked).toBe(false);
 });
 
 test('gallery refresh updates readiness and long tags fit narrow and wide screens', async ({page}) => {
@@ -684,7 +713,7 @@ test('gallery refresh updates readiness and long tags fit narrow and wide screen
     await fits(width); await page.locator('#settings-tab').click();
     await expect(page.locator('#slideshow-tags')).toContainText(tag); await fits(width);
   }
-  await page.locator('#choose-tab').click(); await page.locator('#finish-editing').click();
+  await page.locator('#choose-tab').click();
   await page.locator('#settings-tab').click();
   await expect(page.locator('#slideshow-status')).toContainText('need processing');
   await expect(page.locator('#slideshow-status')).toContainText('0 of 1 favorite ready');

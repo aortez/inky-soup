@@ -12,7 +12,7 @@ export const state = {
   operation: null, connection: null,
   processing: false, processor: null, generation: 0,
   previewUrl: null, beforeUrl: null, galleryUrls: new Map(), job: null, pollTimer: null,
-  view: 'editor', previewMode: 'display', lock: null, imports: [], importing: false, pendingPhotoImport: null,
+  view: 'editor', previewMode: 'display', imports: [], importing: false, pendingPhotoImport: null,
   galleryTag: '', slideshow: null, slideshowGeneration: 0, slideshowTimer: null,
   slideshowIntervalDirty: false,
   session: null, installPrompt: null,

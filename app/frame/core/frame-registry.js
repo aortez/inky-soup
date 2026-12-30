@@ -60,10 +60,15 @@ export function frameRegistry(storage, persist = () => {}) {
   };
 }
 
+export function localCopy(draft) {
+  return {...draft, sourceFrame:null, sourceDeviceId:null, sourceFilename:null,
+    sourceSettings:null, sourceVersion:null, sourceComplete:false, photo_rotation_revision:0, pending_photo_rotation:null};
+}
+
 // An old address alone never grants ownership of an original on a newly verified device.
 export function draftForFrame(draft, frame) {
   if (!draft?.sourceFilename) return draft;
-  if (!draft.sourceDeviceId) return {...draft, sourceFrame:null, sourceFilename:null, pending_photo_rotation:null, photo_rotation_revision:0};
+  if (!draft.sourceDeviceId) return localCopy(draft);
   if (draft.sourceDeviceId !== frame.id) return {...draft, sourceFrame:null};
   return {...draft, sourceFrame:frame.base,
     pending_photo_rotation:draft.pending_photo_rotation ? {...draft.pending_photo_rotation, base:frame.base} : null};

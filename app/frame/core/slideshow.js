@@ -34,7 +34,7 @@ export function validateSlideshow(status) {
 
 const pauses = {
   storage_error: 'The frame couldn’t save the schedule. Change a setting to try again.',
-  editing: 'Finish editing on the other device to resume.',
+  editing: 'Waiting for a photo update to finish.',
   display_busy: 'This refresh will finish even if you stop.',
   needs_processing: 'Photos need processing. Reconnect and keep the app open to rebuild them.',
   retry_backoff: 'The last refresh failed. The frame will try again in a minute.',
@@ -43,7 +43,7 @@ const pauses = {
 
 // The frame retains the last display time when stopped. Starting an overdue
 // slideshow can change the display immediately, even after editing the interval.
-export function describeSlideshow(status, {now = Date.now(), refreshing = false, editing = false, customHours} = {}) {
+export function describeSlideshow(status, {now = Date.now(), refreshing = false, customHours} = {}) {
   const {settings, matching_count: total, ready_count: ready, next_filename: filename, next_due_at: due} = status;
   const {rotation_enabled: enabled, rotation_all_photos: all, rotation_tags: tags} = settings;
   const favorites = !all && tags.length === 1 && tags[0] === FAVORITE;
@@ -53,11 +53,8 @@ export function describeSlideshow(status, {now = Date.now(), refreshing = false,
   const reason = refreshing && enabled ? 'display_busy' : status.paused_reason;
   const paused = enabled && Boolean(reason);
   const state = !enabled ? 'Off' : !paused ? 'On' : reason === 'no_matching_photos' ? 'Waiting' : 'Paused';
-  const finish = reason === 'editing' && editing;
   let detail = '', next = '';
-  if (finish) {
-    detail = 'Editing a photo. Your draft will be kept.';
-  } else if (refreshing && !enabled) {
+  if (refreshing && !enabled) {
     detail = 'Finishing the current refresh.';
   } else if (reason && reason !== 'disabled' && reason !== 'no_matching_photos') {
     detail = Object.hasOwn(pauses, reason) ? pauses[reason] : `Paused (${reason}).`;
@@ -79,5 +76,5 @@ export function describeSlideshow(status, {now = Date.now(), refreshing = false,
     }
   }
   if (paused && filename && reason !== 'display_busy') next = 'Next after the pause';
-  return {state, count, detail, next, finish};
+  return {state, count, detail, next};
 }

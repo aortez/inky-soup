@@ -21,7 +21,7 @@ test('slideshow distinguishes a saved interval from a running schedule and descr
       rotation_all_photos:false, ...settings}});
   for (const [reason, pattern] of [
     ['storage_error', /save the schedule/],
-    ['editing', /Finish editing/],
+    ['editing', /photo update/],
     ['display_busy', /refresh will finish/],
     ['needs_processing', /need processing/],
     ['retry_backoff', /try again/],

@@ -12,7 +12,7 @@ shared source. Source and worker license notices are retained in `LICENSE` and
 The Android APK bundles the editor, photo picker, image-processing workers, and
 IndexedDB draft storage. It can preview both panels in landscape or portrait
 without internet or a connected frame. Settings selects the preview display.
-Android Back returns from Settings to Create, then saves the draft and minimizes
+Android Back returns from Settings to Edit, then saves the draft and minimizes
 the app. Cancelling the system photo picker preserves the existing draft.
 
 Photo rotation supports 0°, 90°, 180°, and 270° clockwise before fitting and
@@ -42,8 +42,8 @@ On Android and the web, save a photo to the frame before tagging it. The editor
 suggests existing tags. Enter one or more separated by commas, or tap a tag to
 remove it. A star in the editor or **On frame** toggles the built-in `favorite`
 tag. Use **Show** to filter the gallery. Tag changes take effect immediately.
-If another editor has the photo, the app shows the frame's refusal and checks
-the current tags without repeating the change.
+If another device is updating that photo, the app checks the current tags
+and lets you retry.
 
 In **Settings → Slideshow**, tap **Start slideshow** to turn it on. You can
 set **Frequency** and **Photos** without starting it. The badge beside the
@@ -58,12 +58,18 @@ selected tag. **All photos** includes the whole gallery and remembers the
 selected tags. The card shows how many photos are ready, what's next and
 when, or why the slideshow is paused.
 
-Editing a saved photo pauses the slideshow. **Finish editing** keeps the
-draft on this device across restarts and releases the edit lock. Use **Save
-to frame** first to send adjustments. **Resume editing** requests access again.
+Open a photo from **On frame** to adjust it in **Edit**. The current draft
+stays on this device across restarts. Browsing, adjusting a photo and returning
+to the draft all leave the slideshow running.
+
+**Save to frame** saves the adjustments without changing the display.
+**Display this photo** saves them and starts a refresh. If someone changed
+the adjustments, replaced the photo or removed it, **Save a copy**
+keeps your version as a separate photo. Reopen the photo from **On frame**
+to use the latest saved version instead.
 
 The app reads `GET /api/slideshow` on connection, gallery refresh, opening
-Settings, and after edits to tags or the schedule, lock release, and display
+Settings, and after edits to tags or the schedule and completed display
 jobs. It also checks every 30 seconds while Settings is visible and the app is
 active. Tap the refresh icon beside **Slideshow** to retry a failed read.
 Edits send only changed settings. A frame without `settings.rotation_tags`
@@ -112,7 +118,6 @@ mismatch. Public builds are signed by the release workflow; see
 `frame/main.js` starts the app and wires its events to modules in `frame/ui/`:
 
 - `connection.js`: connecting, reconnecting, and choosing or forgetting frames.
-- `edit-lock.js`: the edit lock on a photo opened from the frame.
 - `editor.js`: the draft, its adjustments and its preview.
 - `gallery.js`: the frame's gallery, opening photos, and adding or rebuilding them.
 - `jobs.js`: following display jobs.
@@ -269,7 +274,7 @@ node tools/android-pi-check.mjs --serial PHONE_SERIAL \
 
 This adds one gallery photo; `--flash` also refreshes the small physical panel.
 Without `--flash`, it saves without changing the display. It exercises the installed
-APK’s editor/file input, native uploads/downloads, gallery, edit lock, and status.
+APK’s editor/file input, native uploads/downloads, gallery, photo writes and status.
 It checks temporary-file cleanup and captures a JSON record and screenshot.
 
 For controlled native-network interruption checks, run the diagnostic proxy on a
@@ -399,9 +404,8 @@ receipts. Legacy drafts with only an address become independent copies on first
 identity-aware connection; an address cannot prove ownership of an old original.
 Saved display jobs carry both device ID and server instance. Receipts are kept
 independently for each frame, so using another frame cannot discard an unavailable
-frame’s pending refresh. Finishing a refresh restores the draft’s edit lease
-before enabling controls. Reconnect only reads
-status, never resubmits a refresh. If reconnect fails during a job, its receipt
+frame’s pending refresh. Finishing a refresh restores the draft controls.
+Reconnect checks the job's status without resubmitting it. If reconnect fails during a job, its receipt
 stays saved and Check again becomes available while automatic retries continue.
 A restarted server invalidates the old job and
 the app asks the user to check the screen before sending again.

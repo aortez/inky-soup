@@ -347,13 +347,14 @@ function readFileAsDataURL(file) {
 
 /**
  * Upload a file with progress tracking.
+ * @param {string} sessionId - Owner of the reserved filename.
  * @param {File} file - File to upload.
  * @param {Function} onProgress - Progress callback.
  * @returns {Promise<object>} Upload response.
  */
-function uploadOriginalImageWithProgress(file, onProgress) {
+function uploadOriginalImageWithProgress(sessionId, file, onProgress) {
   return new Promise((resolve, reject) => {
-    uploadOriginalImage(file, onProgress, resolve, reject);
+    uploadOriginalImage(file, onProgress, resolve, reject, sessionId);
   });
 }
 
@@ -422,7 +423,7 @@ async function uploadOwnedItem(item, sessionId) {
   let uploadResponse = null;
 
   try {
-    uploadResponse = await uploadOriginalImageWithProgress(item.file, (e) => {
+    uploadResponse = await uploadOriginalImageWithProgress(sessionId, item.file, (e) => {
       if (e.lengthComputable) {
         const percent = Math.round((e.loaded / e.total) * 100);
         const elapsed = (Date.now() - startTime) / 1000;

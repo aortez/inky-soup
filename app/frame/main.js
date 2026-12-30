@@ -9,7 +9,6 @@ import {saveDraft, readDraft} from './services/drafts.js';
 import {watchAppUpdates} from './services/app-updates.js';
 import {installedApp} from './services/native-updates.js';
 import {activity, controls, showView, renderPreview, renderSlideshow, renderTags} from './ui/render.js';
-import {acquireEditLock, finishEditing, retryEditLock} from './ui/edit-lock.js';
 import {useDraft, prepare, adjustDraft, choosePreviewProfile} from './ui/editor.js';
 import {refreshGallery, importPhotos, regenerateGallery, runImports, chooseFiles, resumePhotoImport} from './ui/gallery.js';
 import {pollJob} from './ui/jobs.js';
@@ -35,6 +34,7 @@ for (const id of settingIds) el[id].addEventListener('change', () => adjustDraft
 for (const id of ['saturation', 'brightness', 'contrast']) el[id].addEventListener('input', () => {el[`${id}-value`].value = el[id].value;});
 el.send.addEventListener('click', () => storeCurrentPhoto(true));
 el.save.addEventListener('click', () => storeCurrentPhoto(false));
+el['save-copy'].addEventListener('click', () => storeCurrentPhoto(false, {copy:true}));
 el['settings-tab'].addEventListener('click', () => {
   showView('settings');
   // Opening Settings from the bottom of a long gallery should reveal the first card.
@@ -63,7 +63,6 @@ el['slideshow-custom'].addEventListener('submit', event => {
 });
 for (const id of ['slideshow-all', 'slideshow-by-tag']) el[id].addEventListener('change', chooseSource);
 el['slideshow-tags'].addEventListener('change', chooseSlideshowTags);
-el['slideshow-finish'].addEventListener('click', finishEditing);
 el['slideshow-gallery'].addEventListener('click', () => {
   state.galleryTag = '';
   renderTags();
@@ -83,8 +82,6 @@ el['test-orientation'].addEventListener('click', testOrientation);
 el['test-retry-status'].addEventListener('click', () => androidApp ? reconnect() : pollJob());
 el['preview-before'].addEventListener('click', () => {state.previewMode = 'before'; renderPreview();});
 el['preview-display'].addEventListener('click', () => {state.previewMode = 'display'; renderPreview();});
-el['retry-edit'].addEventListener('click', retryEditLock);
-el['finish-editing'].addEventListener('click', finishEditing);
 el['add-photos'].addEventListener('click', () => el['import-photos'].click());
 el['import-photos'].addEventListener('change', async () => {
   const files = [...el['import-photos'].files]; el['import-photos'].value = '';
@@ -142,7 +139,6 @@ async function start() {
     installedReady = installedApp(state.updates).then(installed => {state.installed = installed;}, () => {});
     renderFrames();
     const setup = await setupDialog({bridge: registerPlugin('FrameBle'), connected: async () => {
-      await acquireEditLock();
       if (state.draft) prepare();
       await regenerateGallery();
     }, connect: async (base, signal) => {

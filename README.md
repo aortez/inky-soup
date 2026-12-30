@@ -10,8 +10,8 @@ stores originals and derived images and runs the display update queue.
 If your frame supports tags, you can schedule a slideshow in the
 [Frame app](app/README.md#tags-and-slideshows) or the
 [CLI](cli/README.md#tags-and-automatic-rotation). Star a photo to add it to the
-default slideshow, choose other tags, or include every photo. Use **Finish
-editing** in the app to keep your local draft and let the slideshow resume.
+default slideshow, choose other tags, or include every photo. The slideshow
+keeps running while you browse and adjust photos in the app.
 
 ![Web app](inky-soup-uploader.png)
 ![Example display build](inky-soup-display.jpg)

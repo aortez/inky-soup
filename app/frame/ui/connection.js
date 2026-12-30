@@ -9,7 +9,6 @@ import {identifyFrame, locateFrame, discoverFrames} from '../services/frame-disc
 import {normalizeAddress, request, validateConfig} from '../services/frame-client.js';
 import {saveDraft} from '../services/drafts.js';
 import {activity, controls, showView, renderGallery, renderImports} from './render.js';
-import {releaseEditLock, acquireEditLock} from './edit-lock.js';
 import {prepare} from './editor.js';
 import {selectPhoto, regenerateGallery, resumePhotoImport} from './gallery.js';
 import {pollJob, showJobUnavailable} from './jobs.js';
@@ -43,13 +42,11 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
   // Invalidate in-flight poll results before moving the selected native transport.
   clearTimeout(state.pollTimer);
   if (state.job) rememberJob({...state.job});
-  const releaseRemote = !androidApp && state.connected;
   begin(state, operation); controls();
   state.connected = false; resetSlideshow(); controls();
   el['frame-detail'].textContent = 'Connecting…';
   el['connection-status'].textContent = 'Finding your frame… Allow local-network access if prompted.';
   try {
-    await releaseEditLock(releaseRemote);
     let base = normalizeAddress(setupBase || el.address.value);
     let identity;
     signal?.throwIfAborted();
@@ -95,7 +92,7 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
       catch (error) {rememberJob(null); activity('Previous refresh status unavailable', error.message, true, 'none', previous.kind);}
     } else if (previous?.base === base) rememberJob(previous);
     if (state.job) {if (state.job.kind === 'test-card') showView('settings'); void pollJob();}
-    if (state.draft) {if (!deferReady && !state.job) await acquireEditLock(); prepare();}
+    if (state.draft) prepare();
     void refreshSlideshow();
     if (!state.job && !deferReady) await regenerateGallery();
     return true;
@@ -141,11 +138,9 @@ export async function connectOnline() {
 
 export function markOffline() {
   state.connected = false;
-  if (state.lock) {clearInterval(state.lock.timer); state.lock.owned = false;}
   el.connection.classList.remove('connected');
   el['frame-detail'].textContent = 'Offline · Draft saved on this phone';
   el['connection-status'].textContent = 'You’re offline. Keep editing your draft; reconnect to send it.';
-  el['lock-notice'].hidden = true;
   controls();
 }
 
@@ -155,10 +150,9 @@ export async function selectFrame() {
   try {
     const frame = registry.list().find(item => item.id === el['frame-picker'].value);
     if (!frame) return;
-    // Persist selection before releasing the current edit lease. A storage error
+    // Persist selection before disconnecting. A storage error
     // leaves the connected frame and its draft usable.
     await registry.select(frame.id);
-    await releaseEditLock();
     state.frame = frame; state.connected = false; state.images = [];
     resetGallery(); resetSlideshow();
     state.config = frame.config || savedPreviewConfig(); el.address.value = frame.base;
@@ -197,7 +191,6 @@ export async function forgetFrame() {
       await registry.forget(state.frame.id);
       forgetSavedJob(state.frame.id);
     }
-    await releaseEditLock();
     try { localStorage.removeItem('sparkle-frame'); } catch { /* Storage can be disabled. */ }
     state.frame = null; state.config = androidApp ? savedPreviewConfig() : null; state.connected = false;
     state.images = []; state.processor?.abort(); ++state.generation; state.processing = false; state.prepared = null;

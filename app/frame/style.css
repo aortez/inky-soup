@@ -389,6 +389,26 @@ h1 {
   font-weight: 600;
 }
 
+.adjustments-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+
+#draft-status {
+  background: #f4e7cf;
+  color: #704818;
+  border-radius: 14px;
+  padding: 4px 9px;
+  font-size: 11px;
+}
+
+#save-copy { margin-top: 12px; width: 100%; }
+
 .adjustments label {
   display: flex;
   flex-direction: column;
@@ -593,10 +613,6 @@ progress { display: block; width: 100%; height: 8px; accent-color: var(--green);
 .advanced { margin-top: 16px; font-size: 13px; }
 .advanced summary { padding: 14px 0; cursor: pointer; }
 .advanced .adjustments { border: 0; padding-top: 4px; }
-.lock-notice { padding: 10px 13px; background: #edf0e7; border-radius: 10px; margin-bottom: 16px; font-size: 12px; }
-.lock-notice p { margin: 0; }
-.lock-notice button { width: 100%; margin-top: 10px; font-size: 14px; }
-.lock-notice[data-read-only=true] { background: #f5e8dd; }
 .gallery-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .imports { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0; font-size: 13px; }
 .imports p { margin: 8px 0; }
