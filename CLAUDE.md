@@ -264,6 +264,15 @@ With the lease held, it compares the source adjustments saved in the draft to
 change time and size from the gallery or upload response). The server publishes
 replacements with an atomic rename. If either side lacks a version, the app
 checks the original bytes instead. A conflict leaves **Save a copy** available.
+
+Before sending `/api/upload-cache`, the app records the adjustments and a
+fresh `cache_operation_id` in the draft. The server stores the optional ID
+with the adjustments and returns it in `/api/images`. After a lost response,
+the app can recognize its own write even if the draft has changed again.
+Older servers support retrying the same adjustments. A background rebuild
+uses the existing rotation revision and preserves the cache operation ID so
+it leaves both retry records intact.
+
 Tags are independent of that snapshot and take effect immediately. A tag write
 supersedes pending gallery reads. Failed writes trigger a read of the saved
 state without retrying the write.

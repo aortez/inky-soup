@@ -398,15 +398,59 @@ test('Save a copy preserves both versions after a conflicting display request', 
   await expect(page.locator('#save-copy')).toBeVisible();
   expect(frame.locked).toBe(false);
   expect(frame.calls('/api/upload-cache')).toHaveLength(0);
+  frame.denyLock = true;
+  await page.locator('#save-copy').click();
+  await expect(page.locator('#activity-title')).toHaveText('Could not finish saving');
+  await expect(page.locator('#save-copy')).toBeVisible();
+  expect(frame.images).toHaveLength(2);
+  frame.denyLock = false;
   await page.locator('#save-copy').click();
   await expect(page.locator('#activity-title')).toHaveText('Copy saved.');
   expect(frame.images[1].brightness).toBe(40);
   expect(frame.images).toHaveLength(3);
-  expect(frame.calls('/api/lock-image')[1].filename).toBe(frame.images[2].filename);
+  const copy = frame.images[2].filename;
+  expect(frame.calls('/api/lock-image').at(-1).filename).toBe(copy);
+  await expect(page.locator('#draft-name')).toHaveText(copy);
+  await page.locator('#delete').click();
+  await expect(page.locator('#delete-name')).toHaveText(copy);
+  await page.locator('#cancel-delete').click();
   expect(frame.calls('/api/upload-dithered')).toHaveLength(1);
   expect(frame.calls('/flash')).toHaveLength(0);
   expect(frame.locked).toBe(false);
 });
+
+for (const changed of [false,true]) {
+  test(`an offline adjustment reconnects and ${changed ? 'detects a concurrent edit' : 'saves without pausing the slideshow'}`, async ({page}) => {
+    const frame = await tagFrame(page, {failSave:true});
+    frame.settings.rotation_enabled = true;
+    await openPhoto(page);
+    await page.locator('#settings-tab').click();
+    await expect(page.locator('#slideshow-state')).toHaveText('On');
+    await page.locator('#slideshow-interval').selectOption('12');
+    await expect(page.locator('#slideshow-message')).toHaveText('Storage is full');
+    await expect(page.locator('#slideshow-enabled')).toBeEnabled();
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.locator('#slideshow-message')).toBeEmpty();
+    await expect(page.locator('#slideshow-detail')).toContainText('Connect your frame');
+    await page.locator('#choose-tab').click();
+    await page.locator('#brightness').fill('25');
+    await page.locator('#brightness').dispatchEvent('change');
+    await expect(page.locator('#save')).toBeDisabled();
+    if (changed) frame.images[1].brightness = 40;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.locator('#save')).toBeEnabled();
+    await expect(page.locator('#brightness')).toHaveValue('25');
+    await page.locator('#settings-tab').click();
+    await expect(page.locator('#slideshow-state')).toHaveText('On');
+    expect(frame.calls('/api/lock-image')).toHaveLength(0);
+    await page.locator('#choose-tab').click();
+    await page.locator('#save').click();
+    await expect(page.locator('#activity-title')).toHaveText(changed ? 'Photo changed on the frame' : 'Photo saved.');
+    expect(frame.calls('/api/upload-cache')).toHaveLength(changed ? 0 : 1);
+    expect(frame.locked).toBe(false);
+    expect(frame.settings.rotation_enabled).toBe(true);
+  });
+}
 
 test('older frames detect a replaced original even with the same byte length', async ({page}) => {
   const frame = await tagFrame(page); await openPhoto(page);
@@ -614,6 +658,23 @@ test('a job finishing during a stop request still rebuilds pending photos once',
   await expect(enabled).toHaveText('Start slideshow');
   expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_enabled:false}]);
   expect(frame.calls('/flash')).toHaveLength(1);
+});
+
+test('opening Settings during interval confirmation keeps the confirmed interval', async ({page}) => {
+  const frame = await tagFrame(page);
+  await page.locator('#settings-tab').click();
+  await expect.poll(() => frame.calls('/api/slideshow').length).toBe(2);
+  await page.locator('#slideshow-interval').selectOption('custom');
+  await page.locator('#slideshow-hours').fill('7');
+  let release;
+  frame.holdStatus = () => new Promise(resolve => {release = resolve;});
+  await page.getByRole('button',{name:'Set interval'}).click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await page.locator('#settings-tab').click();
+  release();
+  await expect(page.locator('#slideshow-custom')).toBeHidden();
+  await expect(page.locator('#slideshow-interval')).toHaveValue('7');
+  expect(frame.calls('/api/settings/slideshow')).toEqual([{rotation_interval_hours:7}]);
 });
 
 test('a late status from before reconnect cannot replace the new settings', async ({page}) => {

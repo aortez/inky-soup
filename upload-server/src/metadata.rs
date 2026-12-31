@@ -44,6 +44,9 @@ pub struct ImageMetadata {
     /// An original/cache upload has not yet committed its final display pixels.
     #[serde(default)]
     pub processing_pending: bool,
+    /// Identifies the cache upload that committed the current adjustments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_operation_id: Option<String>,
     #[serde(default = "default_filter")]
     pub filter: String,
     #[serde(default = "default_saturation")]
@@ -112,6 +115,7 @@ impl Default for ImageMetadata {
             favorite: false,
             tags: Vec::new(),
             processing_pending: false,
+            cache_operation_id: None,
             filter: DEFAULT_FILTER.to_string(),
             saturation: DEFAULT_SATURATION,
             brightness: DEFAULT_BRIGHTNESS,

@@ -86,6 +86,7 @@ struct SubmitNewImage<'v> {
 #[serde(crate = "rocket::serde")]
 struct GalleryImage {
     original_version: Option<String>,
+    cache_operation_id: Option<String>,
     tags: Vec<String>,
     path: String,
     filename: String,
@@ -288,6 +289,7 @@ fn get_gallery_images() -> Vec<GalleryImage> {
                 images.push(GalleryImage {
                     original_version: original_version(&path),
                     tags: meta.tags().to_vec(),
+                    cache_operation_id: meta.cache_operation_id,
                     path: image_path,
                     filename: filename.clone(),
                     thumb_ready: thumb_ready && meta.thumb_rotation_revision == revision
@@ -494,6 +496,7 @@ struct DitheredUpload<'v> {
 #[derive(Debug, FromForm)]
 struct CacheUpload<'v> {
     filename: String,
+    cache_operation_id: Option<String>,
     rotation_revision: Option<u64>,
     photo_rotation_revision: Option<u64>,
     filter: Option<String>,
@@ -682,6 +685,11 @@ async fn upload_cache(
             return Err(failure(Status::BadRequest, "Invalid filename"));
         }
     };
+    if form.cache_operation_id.as_ref().is_some_and(|id| {
+        id.is_empty() || id.len() > 128 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    }) {
+        return Err(failure(Status::BadRequest, "Invalid cache operation ID"));
+    }
     let Some(_storage) = storage::lock_for_editor(storage, locks_state, &filename, &form.session_id).await else {
         warn!("Upload cache denied for {}: session {} does not own lock", filename, form.session_id);
         return Err(failure(Status::Forbidden, "You do not have edit access to this image"));
@@ -732,6 +740,7 @@ async fn upload_cache(
             if let Some(value) = brightness { meta.brightness = value; }
             if let Some(value) = contrast { meta.contrast = value; }
             if let Some(value) = dither_algorithm { meta.dither_algorithm = value; }
+            meta.cache_operation_id = form.cache_operation_id.clone();
             meta.cache_version = 2;
             meta.cache_rotation_revision = revision;
             meta.cache_photo_revision = meta.photo_rotation_revision;
@@ -953,24 +962,34 @@ async fn submit_new_image(
     info!("Upload started: {}", filename);
 
     let image_file_path = config::original_path(&filename);
+    // Older clients reserve a new UUID without sending the session ID.
+    // Reject known conflicts before copying the upload on the Pi's SD card.
+    let conflicts = |active: &HashMap<String, image_locks::ImageLock>| {
+        (session_id.is_some() || image_file_path.exists())
+            && image_locks::is_edited_by_another(active, &filename, session_id.as_deref())
+    };
+    if conflicts(&*locks.lock().await) {
+        return Err(failure(Status::Conflict, "Another device is updating this photo."));
+    }
+
     // Stage on the same filesystem, out of the gallery. StorageLock serializes
     // uploads, so a failed or interrupted write can reuse this one staging file.
+    metadata::ensure_metadata_dir();
     let staged = config::metadata_dir().join("upload.tmp");
     if let Err(error) = file.copy_to(&staged).await {
         let _ = fs::remove_file(&staged);
         return Err(failure(Status::InternalServerError, format!("Upload failed: {error}")));
     }
 
-    // Prevent a writer from acquiring the name between this check and the
-    // rename. Old clients can reserve a *new* UUID without submitting its ID.
+    // A writer may have acquired the name during the copy. Recheck and hold
+    // the lease map through publication.
     let active = locks.lock().await;
-    if (image_file_path.exists() || session_id.is_some())
-        && image_locks::is_edited_by_another(&active, &filename, session_id.as_deref())
-    {
+    if conflicts(&active) {
         let _ = fs::remove_file(&staged);
         return Err(failure(Status::Conflict, "Another device is updating this photo."));
     }
     let mut pending = metadata::get_all_metadata(&filename);
+    pending.cache_operation_id = None;
     pending.processing_pending = true;
     if let Err(error) = metadata::try_save_metadata(&filename, &pending) {
         let _ = fs::remove_file(&staged);

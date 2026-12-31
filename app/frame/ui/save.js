@@ -21,11 +21,17 @@ export async function storeCurrentPhoto(display, {copy = false} = {}) {
   begin(state, 'store'); controls();
   el['job-details'].hidden = true; el['retry-status'].hidden = true;
   let revealed = false;
+  let copyCreated = false;
   try {
     const result = await savePhoto({base: state.frame.base, draft: copy ? localCopy(state.draft) : state.draft, prepared: state.prepared,
       session: state.session, display,
       onStored: async ({base, filename, ...saved}) => {
         state.draft = {...state.draft, ...saved, sourceDeviceId: state.frame?.id, sourceFrame: base, sourceFilename: filename};
+        if (copy && !copyCreated) {
+          copyCreated = true;
+          state.draft.name = filename;
+          el['draft-name'].textContent = filename;
+        }
         // The frame may already have committed the original or its settings.
         // Keep the in-memory receipt and finish the transfer even if storage is full.
         await saveDraft(state.draft).catch(() => {});
@@ -38,7 +44,10 @@ export async function storeCurrentPhoto(display, {copy = false} = {}) {
     else {activity(copy ? 'Copy saved.' : 'Photo saved.', 'Your photo and adjustments are on the frame. The display has not changed.', false, 'complete'); refreshGallery().catch(() => {});}
   } catch (error) {
     if (error instanceof PhotoConflictError) showConflict(error);
-    else activity('Could not finish saving', error.message, true);
+    else {
+      activity('Could not finish saving', error.message, true);
+      if (copy && !copyCreated) el['save-copy'].hidden = false;
+    }
   } finally {
     end(state, 'store'); controls();
     if (state.view === 'settings') void refreshSlideshow();

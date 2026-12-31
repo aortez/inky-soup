@@ -62,7 +62,7 @@ export function frameRegistry(storage, persist = () => {}) {
 
 export function localCopy(draft) {
   return {...draft, sourceFrame:null, sourceDeviceId:null, sourceFilename:null,
-    sourceSettings:null, sourceVersion:null, sourceComplete:false, photo_rotation_revision:0, pending_photo_rotation:null};
+    sourceSettings:null, sourceVersion:null, sourceComplete:false, pendingCache:null, photo_rotation_revision:0, pending_photo_rotation:null};
 }
 
 // An old address alone never grants ownership of an original on a newly verified device.

@@ -26,6 +26,13 @@ function watchSlideshow() {
 }
 
 export async function refreshSlideshow() {
+  // Keep interval confirmation authoritative while saving the form. Stop
+  // never commits an interval, and a display can finish during that request.
+  if (state.operation === 'slideshow') return;
+  await readSlideshow();
+}
+
+async function readSlideshow() {
   const frame = state.frame;
   if (!state.connected || !frame) return;
   clearTimeout(state.slideshowTimer);
@@ -55,11 +62,13 @@ async function changeSlideshow(change) {
   el['slideshow-message'].textContent = '';
   begin(state, operation); controls();
   try {await jsonPost(frame.base, '/api/settings/slideshow', change);}
-  catch (error) {el['slideshow-message'].textContent = error.message;}
+  catch (error) {
+    if (state.connected && state.frame === frame) el['slideshow-message'].textContent = error.message;
+  }
   finally {
     // A lost response may still mean the change was saved. Read it back once.
-    if (state.frame === frame) {
-      await refreshSlideshow();
+    if (state.connected && state.frame === frame) {
+      await readSlideshow();
       const saved = state.slideshow?.status?.settings;
       const hours = change.rotation_interval_hours ?? (change.rotation_enabled ? el['slideshow-hours'].valueAsNumber : null);
       if (hours && !state.slideshow?.error && saved?.rotation_interval_hours === hours) {

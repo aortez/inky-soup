@@ -136,10 +136,13 @@ async function checkSource(base, filename, draft, {pending, saving, regenerate} 
       && current.photo_rotation_degrees === pending.photo_rotation_degrees)) {
     throw new PhotoConflictError('This photo was rotated elsewhere.');
   }
-  // A cache response can be lost after committing. Repeating those exact
-  // adjustments is safe for Save and Display, never for Delete.
+  // A lost response may leave the frame one save ahead of the draft. If the
+  // user made more changes, require a receipt for that exact earlier save.
+  // Older servers only support replaying the same adjustments.
   const matches = settings => settingIds.every(key => key === 'photo_rotation_degrees' || current[key] === settings[key]);
-  if (!matches(source) && !(saving && matches(saving))) {
+  const receipt = draft.pendingCache;
+  const committed = receipt?.id && image.cache_operation_id === receipt.id && matches(receipt.settings);
+  if (!matches(source) && !(saving && (matches(saving) || committed))) {
     throw new PhotoConflictError('The adjustments changed on the frame.');
   }
   if (!await sameOriginal(base, image, draft)) {
@@ -165,12 +168,17 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
     }
     const pending = existing ? pendingPhotoRotation(draft, base, filename) : null;
     let sourceSettings = imageSettings();
+    let sourceComplete = false;
     let sourceVersion;
+    let cacheId;
     if (existing) {
       const latest = await checkSource(base, filename, draft, {pending, saving:settings, regenerate});
       if (!latest) return {filename, base};
       sourceSettings = imageSettings(latest);
+      sourceComplete = !latest.needs_processing;
       sourceVersion = latest.original_version;
+      // Rebuilding unchanged settings preserves the original writer's receipt.
+      if (regenerate) cacheId = latest.cache_operation_id;
       await checkLock();
     } else {
       const original = new FormData();
@@ -179,10 +187,14 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
       const uploaded = await request(base, '/upload', {method: 'POST', body: original});
       if (uploaded.filename !== filename) throw new Error('The frame returned an unexpected image name.');
       sourceVersion = uploaded.original_version;
-      await onStored({base, filename, sourceVersion, sourceSettings, sourceComplete:false, photo_rotation_revision:0, pending_photo_rotation:null});
+      await onStored({base, filename, sourceVersion, sourceSettings, sourceComplete:false, pendingCache:null, photo_rotation_revision:0, pending_photo_rotation:null});
     }
-    if (prepared.photo_rotation_supported) {
-      if (prepared.photo_rotation_degrees !== settings.photo_rotation_degrees) throw new Error('The photo changed. Wait for a new preview.');
+    if (prepared.photo_rotation_supported && prepared.photo_rotation_degrees !== settings.photo_rotation_degrees) {
+      throw new Error('The photo changed. Wait for a new preview.');
+    }
+    // A rebuild uses the verified revision as-is. Even a no-op rotation
+    // would replace another device's receipt for a lost rotation response.
+    if (prepared.photo_rotation_supported && !regenerate) {
       const applyRotation = async operation => {
         // Persist before sending: the response can be lost after the server commits.
         await onStored({base, filename, photo_rotation_revision:revision, pending_photo_rotation:operation});
@@ -196,10 +208,9 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
           if (error.status === 409) throw new PhotoConflictError('This photo was rotated elsewhere.');
           throw error;
         }
-        const changed = revision !== sourceSettings.photo_rotation_revision;
+        if (revision !== sourceSettings.photo_rotation_revision) sourceComplete = false;
         sourceSettings = {...sourceSettings, photo_rotation_degrees:operation.photo_rotation_degrees, photo_rotation_revision:revision};
-        await onStored({base, filename, sourceSettings, photo_rotation_revision:revision, pending_photo_rotation:null,
-          ...(changed ? {sourceComplete:false} : {})});
+        await onStored({base, filename, sourceSettings, sourceComplete, photo_rotation_revision:revision, pending_photo_rotation:null});
       };
       if (pending) await applyRotation(pending);
       // The user may have chosen another angle since an interrupted save.
@@ -207,7 +218,13 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
         await applyRotation({base, filename, operation_id:crypto.randomUUID(),
           photo_rotation_degrees:settings.photo_rotation_degrees, expected_revision:revision});
       }
-      metadata.photo_rotation_revision = revision;
+    }
+    if (prepared.photo_rotation_supported) metadata.photo_rotation_revision = revision;
+    const savedSettings = {...settings, photo_rotation_revision:revision};
+    if (!regenerate) {
+      cacheId = crypto.randomUUID();
+      await onStored({base, filename, sourceVersion, sourceSettings, sourceComplete:false,
+        pendingCache:{id:cacheId, settings:savedSettings}});
     }
     for (const [path, blob, label] of [
       ['/api/upload-cache', prepared.cache, 'Saving the preview…'],
@@ -217,10 +234,11 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
       await checkLock();
       onProgress(label);
       const body = form(metadata); body.append('file', blob, `${filename}.png`);
+      if (path === '/api/upload-cache' && cacheId) body.append('cache_operation_id', cacheId);
       await request(base, path, {method: 'POST', body});
       // The cache upload commits the adjustments, even if a later step fails.
       if (path === '/api/upload-cache') {
-        await onStored({base, filename, sourceVersion, sourceComplete:false, sourceSettings:{...settings, photo_rotation_revision:revision}});
+        await onStored({base, filename, sourceVersion, sourceComplete:false, sourceSettings:savedSettings, pendingCache:null});
       }
     }
     await onStored({base, filename, sourceComplete:true});

@@ -451,6 +451,32 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
             .replace("filename=\"photo.png\"", "filename=\"slideshow-a.png\"");
         (content_type, body)
     };
+    // A client from before upload session IDs may already have reserved a
+    // new name. Once the client supplies an ID, only the owner can use it.
+    let reserved = "reserved.png";
+    let original = config::original_path(reserved);
+    assert!(image_locks::try_acquire_lock(locks, reserved, "save", false)
+        .await
+        .unwrap());
+    for session in [Some("other"), None, Some("save")] {
+        let (kind, body) = upload_body(session);
+        let response = client
+            .post("/upload")
+            .header(kind)
+            .body(body.replace(filename, reserved))
+            .dispatch()
+            .await;
+        if session == Some("other") {
+            api_error::expect_failure(response, Status::Conflict).await;
+            assert!(!original.exists());
+        } else {
+            assert_eq!(response.status(), Status::Ok);
+            assert_eq!(fs::read(&original).unwrap(), b"prepared pixels");
+            fs::remove_file(&original).unwrap();
+            metadata::delete_metadata(reserved);
+        }
+    }
+    assert!(image_locks::release_lock(locks, reserved, "save").await.unwrap());
     let (content_type, body) = upload_body(None);
     let upload = client
         .post("/upload")
@@ -514,6 +540,7 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
             &[
                 ("filename", filename.into()),
                 ("session_id", session.into()),
+                ("cache_operation_id", "save-1".into()),
                 ("rotation_revision", revision.to_string()),
                 ("filter", "lanczos".into()),
                 ("fit_mode", "contain".into()),
@@ -534,6 +561,8 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
             .await
             .unwrap();
         assert_eq!(response["success"], success);
+        let saved = get_gallery_images().into_iter().find(|image| image.filename == filename).unwrap();
+        assert_eq!(saved.cache_operation_id.as_deref(), Some("save-1"));
         let status = slideshow_status(client).await;
         assert_eq!(
             status["settings"]["rotation_anchor_at"] != 123,

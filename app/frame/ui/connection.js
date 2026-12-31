@@ -138,6 +138,7 @@ export async function connectOnline() {
 
 export function markOffline() {
   state.connected = false;
+  resetSlideshow();
   el.connection.classList.remove('connected');
   el['frame-detail'].textContent = 'Offline · Draft saved on this phone';
   el['connection-status'].textContent = 'You’re offline. Keep editing your draft; reconnect to send it.';
