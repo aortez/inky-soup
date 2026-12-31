@@ -1,6 +1,6 @@
 import {pendingPhotoRotation} from '../core/photo-rotation.js';
 import {deviceFetch} from './transport.js';
-import {imageSettings} from '../core/settings.js';
+import {imageSettings, settingIds} from '../core/settings.js';
 
 export function normalizeAddress(input) {
   const raw = String(input || '').trim();
@@ -71,7 +71,87 @@ function form(values) {
   return data;
 }
 
-export async function savePhoto({base, draft, prepared, session, onProgress = () => {}, onStored = () => {}, display = false, keepLock = false}) {
+export class PhotoConflictError extends Error {}
+
+// The frame also uses this lease to defer slideshows. Hold it only for the
+// check and write, never while preparing a preview or waiting for user input.
+async function withPhotoWrite(base, filename, session, write) {
+  const data = {filename, session_id:session};
+  const lock = await jsonPost(base, '/api/lock-image', data);
+  if (!lock.locked) throw new Error('Another device is updating this photo. Try again in a moment.');
+  let renewal;
+  let lockError;
+  const timer = setInterval(() => {
+    if (renewal || lockError) return;
+    renewal = jsonPost(base, '/api/lock-image', {...data, refresh_only:true})
+      .then(result => {
+        if (!result.locked) lockError = new Error('The frame stopped the photo update. Try again.');
+      })
+      .catch(error => {lockError = error;})
+      .finally(() => {renewal = null;});
+  }, 10000);
+  try {
+    return await write(async () => {
+      await renewal;
+      if (lockError) throw lockError;
+    });
+  } finally {
+    clearInterval(timer);
+    await jsonPost(base, '/api/unlock-image', data).catch(() => {});
+  }
+}
+
+// Older frames and pre-upgrade drafts have no original version. Compare the
+// exact bytes on those writes so a same-name replacement is still protected.
+async function sameOriginal(base, image, draft) {
+  if (image.original_version && draft.sourceVersion) return image.original_version === draft.sourceVersion;
+  const original = await getPhoto(base, image.filename);
+  if (original.size !== draft.blob.size) return false;
+  const chunk = 256 * 1024;
+  for (let offset = 0; offset < original.size; offset += chunk) {
+    const read = async blob => new Uint8Array(await blob.slice(offset, offset + chunk).arrayBuffer());
+    const [left, right] = await Promise.all([read(original), read(draft.blob)]);
+    if (!left.every((byte, index) => byte === right[index])) return false;
+  }
+  return true;
+}
+
+// Tags are saved independently. Only compare the adjustments that a pixel
+// upload would replace, using the version the draft actually started from.
+async function checkSource(base, filename, draft, {pending, saving, regenerate} = {}) {
+  const images = await request(base, '/api/images');
+  if (!Array.isArray(images)) throw new Error('Could not verify the photo on the frame.');
+  const image = images.find(item => item.filename === filename);
+  if (!image) throw new PhotoConflictError('This photo was removed from the frame.');
+  // Another client may have finished the rebuild while we prepared the preview.
+  if (regenerate && !image.needs_processing) return null;
+  const current = imageSettings(image);
+  const source = draft.sourceSettings || imageSettings(draft);
+  const rotated = current.photo_rotation_revision !== source.photo_rotation_revision
+    || current.photo_rotation_degrees !== source.photo_rotation_degrees;
+  // A lost rotation response is retried with the same operation ID. The
+  // frame verifies that receipt before accepting any more pixels.
+  if (rotated && !(pending && pending.expected_revision === source.photo_rotation_revision
+      && current.photo_rotation_revision === pending.expected_revision + 1
+      && current.photo_rotation_degrees === pending.photo_rotation_degrees)) {
+    throw new PhotoConflictError('This photo was rotated elsewhere.');
+  }
+  // A lost response may leave the frame one save ahead of the draft. If the
+  // user made more changes, require a receipt for that exact earlier save.
+  // Older servers only support replaying the same adjustments.
+  const matches = settings => settingIds.every(key => key === 'photo_rotation_degrees' || current[key] === settings[key]);
+  const receipt = draft.pendingCache;
+  const committed = receipt?.id && image.cache_operation_id === receipt.id && matches(receipt.settings);
+  if (!matches(source) && !(saving && (matches(saving) || committed))) {
+    throw new PhotoConflictError('The adjustments changed on the frame.');
+  }
+  if (!await sameOriginal(base, image, draft)) {
+    throw new PhotoConflictError('The original photo was replaced.');
+  }
+  return image;
+}
+
+export async function savePhoto({base, draft, prepared, session, onProgress = () => {}, onStored = () => {}, display = false, regenerate = false}) {
   // A unique name prevents replacement of an existing original if an upload is retried.
   const extension = {'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif'}[draft.blob.type] || 'jpg';
   const existing = draft.sourceFrame === base && draft.sourceFilename;
@@ -80,45 +160,57 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
   const metadata = {filename, session_id: session, filter: settings.filter, fit_mode: settings.fit,
     rotation_revision: prepared.rotation_revision ?? 0,
     saturation: settings.saturation, brightness: settings.brightness, contrast: settings.contrast, dither_algorithm: settings.dither};
-  let owned = false;
-  let lockTimer;
-  let lockError;
-  let refreshing = false;
-  const unlock = () => jsonPost(base, '/api/unlock-image', {filename, session_id: session});
-  try {
-    onProgress('Saving your photo…');
-    const lock = await jsonPost(base, '/api/lock-image', {filename, session_id: session, refresh_only: Boolean(keepLock && existing)});
-    if (!lock.locked) throw new Error('This photo is being edited elsewhere.');
-    owned = true;
-    lockTimer = setInterval(async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const renewed = await jsonPost(base, '/api/lock-image', {filename, session_id: session, refresh_only: true});
-        if (!renewed.locked) lockError = new Error('The editing session expired. Reconnect and try again.');
-      } catch (error) { lockError = error; }
-      finally { refreshing = false; }
-    }, 10000);
-    if (!existing) {
+  onProgress('Saving your photo…');
+  return withPhotoWrite(base, filename, session, async checkLock => {
+    let revision = existing ? settings.photo_rotation_revision : 0;
+    if (!prepared.photo_rotation_supported && (settings.photo_rotation_degrees || revision)) {
+      throw new Error('Update the frame software before saving a rotated photo.');
+    }
+    const pending = existing ? pendingPhotoRotation(draft, base, filename) : null;
+    let sourceSettings = imageSettings();
+    let sourceComplete = false;
+    let sourceVersion;
+    let cacheId;
+    if (existing) {
+      const latest = await checkSource(base, filename, draft, {pending, saving:settings, regenerate});
+      if (!latest) return {filename, base};
+      sourceSettings = imageSettings(latest);
+      sourceComplete = !latest.needs_processing;
+      sourceVersion = latest.original_version;
+      // Rebuilding unchanged settings preserves the original writer's receipt.
+      if (regenerate) cacheId = latest.cache_operation_id;
+      await checkLock();
+    } else {
       const original = new FormData();
       original.append('submission.file', draft.blob, filename);
+      original.append('submission.session_id', session);
       const uploaded = await request(base, '/upload', {method: 'POST', body: original});
       if (uploaded.filename !== filename) throw new Error('The frame returned an unexpected image name.');
-      await onStored({base, filename, photo_rotation_revision:0, pending_photo_rotation:null});
+      sourceVersion = uploaded.original_version;
+      await onStored({base, filename, sourceVersion, sourceSettings, sourceComplete:false, pendingCache:null, photo_rotation_revision:0, pending_photo_rotation:null});
     }
-    // A copied original starts at revision zero on its destination frame.
-    let revision = existing ? settings.photo_rotation_revision : 0;
-    if (prepared.photo_rotation_supported) {
-      if (prepared.photo_rotation_degrees !== settings.photo_rotation_degrees) throw new Error('The photo changed. Wait for a new preview.');
-      const pending = existing ? pendingPhotoRotation(draft, base, filename) : null;
+    if (prepared.photo_rotation_supported && prepared.photo_rotation_degrees !== settings.photo_rotation_degrees) {
+      throw new Error('The photo changed. Wait for a new preview.');
+    }
+    // A rebuild uses the verified revision as-is. Even a no-op rotation
+    // would replace another device's receipt for a lost rotation response.
+    if (prepared.photo_rotation_supported && !regenerate) {
       const applyRotation = async operation => {
         // Persist before sending: the response can be lost after the server commits.
         await onStored({base, filename, photo_rotation_revision:revision, pending_photo_rotation:operation});
-        const rotation = await jsonPost(base, '/api/settings/photo-rotation', {filename, session_id:session,
-          operation_id:operation.operation_id, photo_rotation_degrees:operation.photo_rotation_degrees,
-          expected_revision:operation.expected_revision});
-        revision = rotation.photo_rotation_revision;
-        await onStored({base, filename, photo_rotation_revision:revision, pending_photo_rotation:null});
+        await checkLock();
+        try {
+          const rotation = await jsonPost(base, '/api/settings/photo-rotation', {filename, session_id:session,
+            operation_id:operation.operation_id, photo_rotation_degrees:operation.photo_rotation_degrees,
+            expected_revision:operation.expected_revision});
+          revision = rotation.photo_rotation_revision;
+        } catch (error) {
+          if (error.status === 409) throw new PhotoConflictError('This photo was rotated elsewhere.');
+          throw error;
+        }
+        if (revision !== sourceSettings.photo_rotation_revision) sourceComplete = false;
+        sourceSettings = {...sourceSettings, photo_rotation_degrees:operation.photo_rotation_degrees, photo_rotation_revision:revision};
+        await onStored({base, filename, sourceSettings, sourceComplete, photo_rotation_revision:revision, pending_photo_rotation:null});
       };
       if (pending) await applyRotation(pending);
       // The user may have chosen another angle since an interrupted save.
@@ -126,22 +218,32 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
         await applyRotation({base, filename, operation_id:crypto.randomUUID(),
           photo_rotation_degrees:settings.photo_rotation_degrees, expected_revision:revision});
       }
-      metadata.photo_rotation_revision = revision;
-    } else if (settings.photo_rotation_degrees || revision) {
-      throw new Error('Update the frame software before saving a rotated photo.');
+    }
+    if (prepared.photo_rotation_supported) metadata.photo_rotation_revision = revision;
+    const savedSettings = {...settings, photo_rotation_revision:revision};
+    if (!regenerate) {
+      cacheId = crypto.randomUUID();
+      await onStored({base, filename, sourceVersion, sourceSettings, sourceComplete:false,
+        pendingCache:{id:cacheId, settings:savedSettings}});
     }
     for (const [path, blob, label] of [
       ['/api/upload-cache', prepared.cache, 'Saving the preview…'],
       ['/api/upload-thumb', prepared.thumb, 'Saving the thumbnail…'],
       ['/api/upload-dithered', prepared.dithered, 'Sending the display image…'],
     ]) {
-      if (lockError) throw lockError;
+      await checkLock();
       onProgress(label);
       const body = form(metadata); body.append('file', blob, `${filename}.png`);
+      if (path === '/api/upload-cache' && cacheId) body.append('cache_operation_id', cacheId);
       await request(base, path, {method: 'POST', body});
+      // The cache upload commits the adjustments, even if a later step fails.
+      if (path === '/api/upload-cache') {
+        await onStored({base, filename, sourceVersion, sourceComplete:false, sourceSettings:savedSettings, pendingCache:null});
+      }
     }
-    if (lockError) throw lockError;
+    await onStored({base, filename, sourceComplete:true});
     if (!display) return {filename, base};
+    await checkLock();
     onProgress('Starting the display refresh…');
     const body = form({'submission.filename': filename, 'submission.image_file_path': `images/dithered/${filename}.png`,
       'submission.rotation_revision': prepared.rotation_revision ?? 0,
@@ -149,10 +251,7 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
       'submission.session_id': session, 'submission.flash_twice': false});
     const job = await request(base, '/flash', {method: 'POST', body});
     return {id: job.job_id, filename, base};
-  } finally {
-    clearInterval(lockTimer);
-    if (owned && !keepLock) await unlock().catch(() => {});
-  }
+  });
 }
 
 export async function sendPhoto(options) {
@@ -166,8 +265,13 @@ export async function sendTestCard(base, blob, config) {
   return {id:job.job_id, base, filename:'orientation-test-card.png', kind:'test-card'};
 }
 
-export async function deletePhoto(base, filename, session) {
-  return jsonPost(base, '/api/delete-image', {filename, session_id: session});
+export async function deletePhoto(base, draft, session) {
+  const filename = draft.sourceFilename;
+  return withPhotoWrite(base, filename, session, async checkLock => {
+    await checkSource(base, filename, draft);
+    await checkLock();
+    return jsonPost(base, '/api/delete-image', {filename, session_id: session});
+  });
 }
 
 export async function getPhoto(base, filename, thumbnail = false) {

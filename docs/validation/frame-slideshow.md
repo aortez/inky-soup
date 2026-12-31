@@ -1,6 +1,38 @@
 # Tags and slideshow controls on the Pixel and both frames
 
-## Pixel checks with simulated refreshes
+## Slideshow controls and local drafts
+
+These Playwright screenshots use test photos. Both screens show the same
+frequency and photo source. Only **Start slideshow** enables the schedule.
+
+| Off | On |
+| --- | --- |
+| <img src="frame-slideshow-off.png" width="310" alt="Six favorites ready with Start slideshow"> | <img src="frame-slideshow-on.png" width="310" alt="Next photo and time with Stop slideshow"> |
+
+The [Edit screen](frame-draft.png) marks adjustments that haven't reached
+the frame. Tags save immediately. If another device changes the original
+or its adjustments, the app keeps the draft and offers a separate copy.
+
+![A photo conflict with a Save a copy button](frame-photo-conflict.png)
+
+On December 29, 2026, the [signed branch build](https://github.com/aortez/inky-soup/actions/runs/52648746142)
+at `ad510d7` restored the Pixel's draft and adjustments after an in-place
+update. With that draft open, the large frame reported an active hourly
+slideshow with seven favorites ready. The small frame's schedule stayed off.
+The server update preserved the photo files, tags, settings and next scheduled
+change on both frames. No display job was submitted for this check.
+
+The follow-up changes were tested locally. With a disposable Rocket server,
+two clients shared one photo. The first client lost a rotation reply and
+then a cache upload reply in separate saves. In each case it could retry
+after the other client rebuilt the photo. It could also change brightness
+again after the lost upload reply. A subsequent edit by the other client
+triggered a conflict and its brightness setting survived.
+
+Older clients can still pause a slideshow by keeping a photo open. The earlier
+checks below describe the controls and behavior of the build under test then.
+
+## Earlier Pixel checks with simulated refreshes
 
 On December 28, 2026, the shared Frame app passed the
 [#33](https://github.com/aortez/inky-soup/issues/33) checks below. The Pixel

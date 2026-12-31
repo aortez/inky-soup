@@ -465,6 +465,8 @@ fn upload_with_rotation_renews_an_expired_lease_and_respects_takeover() {
         let renewal: Value =
             serde_json::from_str(requests[3].split("\r\n\r\n").nth(1).unwrap()).unwrap();
         assert_eq!(renewal, owner);
+        assert!(requests[2].contains("name=\"submission.session_id\""));
+        assert!(requests[2].contains(owner["session_id"].as_str().unwrap()));
         if taken_over {
             assert!(!requests
                 .iter()

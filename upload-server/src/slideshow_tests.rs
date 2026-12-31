@@ -443,10 +443,41 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
         Status::UnprocessableEntity,
     )
     .await;
-    let (content_type, body) = multipart(&[], true);
-    let body = body
-        .replace("name=\"file\"", "name=\"submission.file\"")
-        .replace("filename=\"photo.png\"", "filename=\"slideshow-a.png\"");
+    let upload_body = |session: Option<&str>| {
+        let fields = session.map(|id| ("submission.session_id", id.to_string()));
+        let (content_type, body) = multipart(fields.as_slice(), true);
+        let body = body
+            .replace("name=\"file\"", "name=\"submission.file\"")
+            .replace("filename=\"photo.png\"", "filename=\"slideshow-a.png\"");
+        (content_type, body)
+    };
+    // A client from before upload session IDs may already have reserved a
+    // new name. Once the client supplies an ID, only the owner can use it.
+    let reserved = "reserved.png";
+    let original = config::original_path(reserved);
+    assert!(image_locks::try_acquire_lock(locks, reserved, "save", false)
+        .await
+        .unwrap());
+    for session in [Some("other"), None, Some("save")] {
+        let (kind, body) = upload_body(session);
+        let response = client
+            .post("/upload")
+            .header(kind)
+            .body(body.replace(filename, reserved))
+            .dispatch()
+            .await;
+        if session == Some("other") {
+            api_error::expect_failure(response, Status::Conflict).await;
+            assert!(!original.exists());
+        } else {
+            assert_eq!(response.status(), Status::Ok);
+            assert_eq!(fs::read(&original).unwrap(), b"prepared pixels");
+            fs::remove_file(&original).unwrap();
+            metadata::delete_metadata(reserved);
+        }
+    }
+    assert!(image_locks::release_lock(locks, reserved, "save").await.unwrap());
+    let (content_type, body) = upload_body(None);
     let upload = client
         .post("/upload")
         .header(content_type)
@@ -457,6 +488,38 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
         .await
         .unwrap();
     assert_eq!(upload["success"], true);
+    let version = upload["original_version"].as_str();
+    let saved = get_gallery_images()
+        .into_iter()
+        .find(|image| image.filename == filename)
+        .unwrap();
+    assert_eq!(saved.original_version.as_deref(), version);
+
+    // An old client omitting the session and a different writer must both
+    // leave a reserved original untouched. The owner can replace it.
+    assert!(image_locks::try_acquire_lock(locks, filename, "save", false)
+        .await
+        .unwrap());
+    for session in [None, Some("other"), Some("save")] {
+        let (content_type, body) = upload_body(session);
+        let response = client
+            .post("/upload")
+            .header(content_type)
+            .body(body.replace("prepared pixels", "new photo bytes"))
+            .dispatch()
+            .await;
+        let original = config::original_path(filename);
+        if session == Some("save") {
+            assert_eq!(response.status(), Status::Ok);
+            assert_eq!(fs::read(&original).unwrap(), b"new photo bytes");
+            #[cfg(unix)]
+            assert_ne!(original_version(&original).as_deref(), version);
+        } else {
+            api_error::expect_failure(response, Status::Conflict).await;
+            assert_eq!(fs::read(&original).unwrap(), b"prepared pixels");
+            assert_eq!(original_version(&original).as_deref(), version);
+        }
+    }
     assert_eq!(
         slideshow_status(client).await["settings"]["rotation_anchor_at"],
         123
@@ -467,9 +530,6 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
         [tags::FAVORITE]
     );
     assert!(!config::dithered_path(filename).exists());
-    image_locks::try_acquire_lock(locks, filename, "save", false)
-        .await
-        .unwrap();
     for (endpoint, session, success, anchor_changed) in [
         ("cache", "save", true, false),
         ("thumb", "save", true, false),
@@ -480,6 +540,7 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
             &[
                 ("filename", filename.into()),
                 ("session_id", session.into()),
+                ("cache_operation_id", "save-1".into()),
                 ("rotation_revision", revision.to_string()),
                 ("filter", "lanczos".into()),
                 ("fit_mode", "contain".into()),
@@ -500,6 +561,8 @@ pub(crate) async fn check_slideshow_api_and_worker(client: &Client) {
             .await
             .unwrap();
         assert_eq!(response["success"], success);
+        let saved = get_gallery_images().into_iter().find(|image| image.filename == filename).unwrap();
+        assert_eq!(saved.cache_operation_id.as_deref(), Some("save-1"));
         let status = slideshow_status(client).await;
         assert_eq!(
             status["settings"]["rotation_anchor_at"] != 123,

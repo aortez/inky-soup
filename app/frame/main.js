@@ -9,14 +9,13 @@ import {saveDraft, readDraft} from './services/drafts.js';
 import {watchAppUpdates} from './services/app-updates.js';
 import {installedApp} from './services/native-updates.js';
 import {activity, controls, showView, renderPreview, renderSlideshow, renderTags} from './ui/render.js';
-import {acquireEditLock, finishEditing, retryEditLock} from './ui/edit-lock.js';
 import {useDraft, prepare, adjustDraft, choosePreviewProfile} from './ui/editor.js';
 import {refreshGallery, importPhotos, regenerateGallery, runImports, chooseFiles, resumePhotoImport} from './ui/gallery.js';
 import {pollJob} from './ui/jobs.js';
 import {storeCurrentPhoto, deleteCurrentPhoto} from './ui/save.js';
 import {syncOrientation, previewOrientation, changeOrientation, testOrientation} from './ui/orientation.js';
 import {toggleEditedFavorite, addTags, removeTag, toggleGalleryFavorite} from './ui/tags.js';
-import {refreshSlideshow, enableSlideshow, changeSlideshowInterval, showAllPhotos, chooseSlideshowTags} from './ui/slideshow.js';
+import {refreshSlideshow, toggleSlideshow, chooseInterval, saveCustomInterval, chooseSource, chooseSlideshowTags} from './ui/slideshow.js';
 import {renderFrames, connectFrame, reconnect, checkConnection, connectOnline, markOffline, selectFrame, findNearbyFrames, forgetFrame} from './ui/connection.js';
 import {checkForUpdates, startDownload, startInstall, applyUpdate} from './ui/updates.js';
 
@@ -35,29 +34,42 @@ for (const id of settingIds) el[id].addEventListener('change', () => adjustDraft
 for (const id of ['saturation', 'brightness', 'contrast']) el[id].addEventListener('input', () => {el[`${id}-value`].value = el[id].value;});
 el.send.addEventListener('click', () => storeCurrentPhoto(true));
 el.save.addEventListener('click', () => storeCurrentPhoto(false));
-el['settings-tab'].addEventListener('click', () => {showView('settings'); void refreshSlideshow();});
+el['save-copy'].addEventListener('click', () => storeCurrentPhoto(false, {copy:true}));
+el['settings-tab'].addEventListener('click', () => {
+  showView('settings');
+  // Opening Settings from the bottom of a long gallery should reveal the first card.
+  window.scrollTo(0, 0);
+  void refreshSlideshow();
+});
 el['refresh-slideshow'].addEventListener('click', () => {
   el['slideshow-message'].textContent = '';
   void refreshSlideshow();
 });
-el['slideshow-enabled'].addEventListener('change', async () => {
+el['slideshow-enabled'].addEventListener('click', async () => {
   // A job that finishes while Stop is saving can't start its gallery rebuild
   // until the settings request releases the app's busy state.
   const job = state.job;
-  await enableSlideshow();
+  await toggleSlideshow();
   if (job && !state.job && state.connected) await regenerateGallery();
 });
-el['slideshow-interval'].addEventListener('input', () => {state.slideshowIntervalDirty = true;});
-el['slideshow-interval'].addEventListener('blur', () => {
-  // Reverting to the original value fires no change event. Show any newer
-  // interval received by a poll while the field was being edited.
-  if (!state.slideshowIntervalDirty) return;
-  state.slideshowIntervalDirty = false;
-  renderSlideshow(true);
+el['slideshow-interval'].addEventListener('change', chooseInterval);
+el['slideshow-hours'].addEventListener('input', () => {
+  state.slideshowIntervalDirty = true;
+  renderSlideshow();
 });
-el['slideshow-interval'].addEventListener('change', changeSlideshowInterval);
-el['slideshow-all'].addEventListener('change', showAllPhotos);
+el['slideshow-custom'].addEventListener('submit', event => {
+  event.preventDefault();
+  void saveCustomInterval();
+});
+for (const id of ['slideshow-all', 'slideshow-by-tag']) el[id].addEventListener('change', chooseSource);
 el['slideshow-tags'].addEventListener('change', chooseSlideshowTags);
+el['slideshow-gallery'].addEventListener('click', () => {
+  state.galleryTag = '';
+  renderTags();
+  showView('gallery');
+  window.scrollTo(0, 0);
+  el['gallery-tab'].focus({preventScroll:true});
+});
 el.favorite.addEventListener('click', toggleEditedFavorite);
 el['tag-form'].addEventListener('submit', event => {event.preventDefault(); addTags();});
 el['tag-list'].addEventListener('click', event => {const button = event.target.closest('button'); if (button) removeTag(button);});
@@ -70,8 +82,6 @@ el['test-orientation'].addEventListener('click', testOrientation);
 el['test-retry-status'].addEventListener('click', () => androidApp ? reconnect() : pollJob());
 el['preview-before'].addEventListener('click', () => {state.previewMode = 'before'; renderPreview();});
 el['preview-display'].addEventListener('click', () => {state.previewMode = 'display'; renderPreview();});
-el['retry-edit'].addEventListener('click', retryEditLock);
-el['finish-editing'].addEventListener('click', finishEditing);
 el['add-photos'].addEventListener('click', () => el['import-photos'].click());
 el['import-photos'].addEventListener('change', async () => {
   const files = [...el['import-photos'].files]; el['import-photos'].value = '';
@@ -114,7 +124,6 @@ async function start() {
     el.photo.multiple = false;
     el.connection.hidden = false;
     el['preview-profile'].hidden = false;
-    el['settings-heading'].textContent = 'Make it fit.';
     state.config = savedPreviewConfig();
     el['preview-model'].value = state.config.model;
     el['preview-layout'].value = state.config.rotation_degrees === 90 ? 'portrait' : 'landscape';
@@ -130,7 +139,6 @@ async function start() {
     installedReady = installedApp(state.updates).then(installed => {state.installed = installed;}, () => {});
     renderFrames();
     const setup = await setupDialog({bridge: registerPlugin('FrameBle'), connected: async () => {
-      await acquireEditLock();
       if (state.draft) prepare();
       await regenerateGallery();
     }, connect: async (base, signal) => {

@@ -12,10 +12,10 @@ async function mockFrame(page, {failed = false} = {}) {
     requests.push({path,method:request.method()});
     let result;
     if(path==='/api/display-config') result=config;
-    else if(path==='/api/images') result=[];
+    else if(path==='/api/images') result=filename ? [{filename,original_version:'1'}] : [];
     else if(path==='/api/lock-image') result={locked:true};
     else if(path==='/api/unlock-image') result={unlocked:true};
-    else if(path==='/upload') { filename=/filename="([^"]+)"/.exec(request.postData())[1]; result={success:true,filename}; }
+    else if(path==='/upload') { filename=/filename="([^"]+)"/.exec(request.postData())[1]; result={success:true,filename,original_version:'1'}; }
     else if(path==='/flash') result={success:true,job_id:1};
     else if(path==='/api/flash/status/1') result={job_id:1,filename,created_at:100,status:failed?'Failed':'Completed',error_message:failed?'Refresh Wait: Timed out after 65.00s':null};
     else result={success:true};
@@ -69,7 +69,7 @@ test('unsafe handoff cannot make requests to a public or credentialed destinatio
 });
 
 async function libraryFrame(page, {locked = false, pending = false, failThumb = false, deleteFailure = false} = {}) {
-  let images = [{filename:'saved.png',thumb_ready:true,fit_mode:'cover',filter:'lanczos',brightness:25,contrast:-20,saturation:0.7,dither_algorithm:'atkinson'}];
+  let images = [{filename:'saved.png',thumb_ready:true,original_version:'1',fit_mode:'cover',filter:'lanczos',brightness:25,contrast:-20,saturation:0.7,dither_algorithm:'atkinson'}];
   let source;
   let thumbFailed = false;
   let status = pending ? 'Flashing' : 'Completed';
@@ -98,7 +98,7 @@ async function libraryFrame(page, {locked = false, pending = false, failThumb = 
   });
   await page.goto('/frame/'); source = (await fixturePhoto(page)).buffer;
   await page.locator('#connect').click(); await expect(page.locator('#frame-detail')).toContainText('Connected');
-  return {requests, unlock:()=>{locked=false;}, complete:()=>{status='Completed';}};
+  return {requests, images, unlock:()=>{locked=false;}, complete:()=>{status='Completed';}};
 }
 
 async function openSaved(page) {
@@ -195,8 +195,14 @@ test('four mount positions rebuild saved images with their adjustments and keep 
   const frame = await orientationFrame(page); await openSaved(page);
   await page.locator('#brightness').fill('35'); await page.locator('#brightness').dispatchEvent('change');
   await expect(page.locator('#send')).toBeEnabled();
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#orientation')).toBeHidden();
+  await expect(page.locator('#orientation-size')).toHaveText('Landscape · 0°');
+  await page.locator('#orientation-card summary').click();
+  await expect(page.locator('#save-orientation')).toBeHidden();
   for (const [index,angle] of [90,180,270,0].entries()) {
     await page.locator('#settings-tab').click(); await page.locator('#orientation').selectOption(String(angle));
+    await expect(page.locator('#orientation-size')).toContainText(`${angle}° · Unsaved`);
     await page.locator('#save-orientation').click();
     await expect(page.locator('#import-summary')).toContainText('1 of 1 saved');
     await expect(page.locator('#orientation')).toBeEnabled();
@@ -240,7 +246,9 @@ test('reconnect resumes orientation work, waits for other editors, and retries i
 test('stale orientation settings cannot overwrite a change made from the CLI or another app', async ({page}) => {
   const frame = await orientationFrame(page);
   frame.change(180);
-  await page.locator('#settings-tab').click(); await page.locator('#orientation').selectOption('90');
+  await page.locator('#settings-tab').click();
+  await page.locator('#orientation-card summary').click();
+  await page.locator('#orientation').selectOption('90');
   await page.locator('#save-orientation').click();
   await expect(page.locator('#orientation-status')).toContainText('Orientation changed in another app.');
   expect(frame.requests.filter(r=>r.path.startsWith('/api/upload-'))).toHaveLength(0);
@@ -253,7 +261,9 @@ test('saved adjustments survive reopening, saving, and draft recovery without a 
   await page.locator('#preview-before').click(); expect(await page.locator('#preview').getAttribute('src')).not.toBe(display);
   await page.locator('#save').click(); await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
   expect(requests.filter(r=>r.path==='/flash' || r.path==='/upload')).toHaveLength(0);
-  expect(requests.some(r=>r.path==='/api/lock-image' && JSON.parse(r.body).refresh_only === true)).toBe(true);
+  const writes = requests.slice(requests.findIndex(r => r.path === '/api/lock-image'));
+  expect(writes.slice(0,6).map(r => r.path)).toEqual(['/api/lock-image','/api/images','/api/upload-cache',
+    '/api/upload-thumb','/api/upload-dithered','/api/unlock-image']);
   const upload = requests.find(r=>r.path==='/api/upload-dithered').body;
   for (const [key,value] of Object.entries({filter:'lanczos',brightness:'25',contrast:'-20',saturation:'0.7',dither_algorithm:'atkinson'})) expect(multipartField(upload,key)).toBe(value);
   await page.reload(); await expect(page.locator('#send')).toBeEnabled();
@@ -275,12 +285,65 @@ test('refresh progress stays directly below Display this photo and finishes only
   expect(frame.requests.filter(r=>r.path==='/flash')).toHaveLength(1);
 });
 
-test('read-only photo cannot save, delete, or overwrite settings until its edit lock is acquired', async ({page}) => {
+test('busy photos can be adjusted locally and saved when the other write finishes', async ({page}) => {
   const frame = await libraryFrame(page,{locked:true}); await openSaved(page);
-  await expect(page.locator('#lock-status')).toContainText('Read only');
-  for (const id of ['save','send','delete','brightness','fit']) await expect(page.locator(`#${id}`)).toBeDisabled();
-  frame.unlock(); await page.locator('#retry-edit').click(); await expect(page.locator('#save')).toBeEnabled();
-  await expect(page.locator('#lock-status')).toContainText('Editing this photo');
+  await page.locator('#fit').selectOption('contain');
+  await page.locator('#save').click();
+  await expect(page.locator('#activity-detail')).toContainText('Another device is updating');
+  expect(frame.requests.filter(r => r.path.startsWith('/api/upload-') || r.path === '/api/unlock-image')).toHaveLength(0);
+  await expect(page.locator('#brightness')).toBeEnabled();
+  frame.unlock(); await page.locator('#save').click();
+  await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
+  expect(frame.requests.filter(r => r.path === '/api/unlock-image')).toHaveLength(1);
+});
+
+test('a changed photo is protected on Save, Display and Delete, with a separate copy for the local draft', async ({page}) => {
+  const {images, requests} = await libraryFrame(page); await openSaved(page);
+  await page.locator('#brightness').fill('50'); await page.locator('#brightness').dispatchEvent('change');
+  await expect(page.locator('#save')).toBeEnabled();
+  images[0].contrast = 10;
+  await page.reload();
+  for (const action of ['save','send','delete']) {
+    await page.locator(`#${action}`).click();
+    if (action === 'delete') await page.locator('#confirm-delete').click();
+    await expect(page.locator('#save-copy')).toBeEnabled();
+    await expect(page.locator('#activity-detail')).toContainText('adjustments changed');
+    await expect(page.locator('#brightness')).toHaveValue('50');
+  }
+  await page.locator('#activity').screenshot({path:'docs/screenshots/frame-photo-conflict.png'});
+  expect(requests.filter(r => r.path === '/api/unlock-image')).toHaveLength(3);
+  expect(requests.filter(r => r.path === '/api/delete-image' || r.path.startsWith('/api/upload-'))).toHaveLength(0);
+  await page.locator('#save-copy').click();
+  await expect(page.locator('#activity-title')).toHaveText('Copy saved.');
+  await expect(page.locator('#save-copy')).toBeHidden();
+  expect(images).toHaveLength(2);
+  expect(images[0].contrast).toBe(10);
+  const cache = requests.find(r => r.path === '/api/upload-cache');
+  expect(multipartField(cache.body,'filename')).toBe(images[1].filename);
+  expect(multipartField(cache.body,'brightness')).toBe('50');
+  expect(requests.some(r => r.path === '/flash')).toBe(false);
+});
+
+test('a same-name replacement blocks a stale delete, even when the adjustments match', async ({page}) => {
+  const {images, requests} = await libraryFrame(page); await openSaved(page);
+  images[0].original_version = 'replacement';
+  await page.locator('#delete').click(); await page.locator('#confirm-delete').click();
+  await expect(page.locator('#activity-detail')).toContainText('original photo was replaced');
+  await expect(page.locator('#save-copy')).toBeEnabled();
+  expect(requests.filter(r => r.path === '/api/delete-image')).toHaveLength(0);
+  expect(requests.filter(r => r.path === '/api/unlock-image')).toHaveLength(1);
+});
+
+test('a removed photo can still be saved as a new original', async ({page}) => {
+  const {images, requests} = await libraryFrame(page); await openSaved(page);
+  images.length = 0;
+  await page.locator('#send').click();
+  await expect(page.locator('#activity-detail')).toContainText('removed from the frame');
+  await page.locator('#save-copy').click();
+  await expect(page.locator('#activity-title')).toHaveText('Copy saved.');
+  expect(images).toHaveLength(1);
+  expect(images[0].filename).not.toBe('saved.png');
+  expect(requests.filter(r => r.path === '/flash')).toHaveLength(0);
 });
 
 test('delete cancellation sends nothing; confirmation removes the library entry but preserves the phone draft', async ({page}) => {
@@ -383,13 +446,12 @@ test('an opener window cannot inherit edit access or release the original window
   const popupPromise = page.waitForEvent('popup');
   await page.evaluate(() => window.open('/frame/'));
   const popup = await popupPromise;
-  await expect(popup.locator('#lock-status')).toContainText('Read only');
+  await expect(popup.locator('#save')).toBeEnabled();
   expect(await editSessionId(popup)).not.toBe(firstSession);
-  await expect(popup.locator('#save')).toBeDisabled();
-  await expect(popup.locator('#delete')).toBeDisabled();
-  // Retrying drops the read-only claim without releasing the owner's lock.
-  await popup.locator('#retry-edit').click();
-  await expect(popup.locator('#retry-edit')).toBeEnabled();
+  expect(owner).toBeFalsy();
+  owner = firstSession;
+  await popup.locator('#save').click();
+  await expect(popup.locator('#activity-detail')).toContainText('Another device is updating');
   expect(owner).toBe(firstSession);
   await page.reload(); await expect(page.locator('#save')).toBeEnabled();
   expect(await editSessionId(page)).toBe(firstSession);
@@ -442,18 +504,16 @@ test('switching frames blocks old gallery selection and saves only the newly sel
 });
 
 
-test('web reconnect releases the current photo lease before loading the frame again', async ({page}) => {
+test('web reconnect restores local controls without claiming the photo', async ({page}) => {
   const {requests} = await libraryFrame(page); await openSaved(page);
-  await expect(page.locator('#lock-status')).toContainText('Editing this photo');
   requests.length = 0;
   await page.locator('#connection > summary').click(); await page.locator('#connect').click();
   await expect(page.locator('#connection')).toHaveClass(/connected/);
-  await expect(page.locator('#lock-status')).toContainText('Editing this photo');
   await expect(page.locator('#save')).toBeEnabled();
   const paths = requests.map(request => request.path);
-  expect(paths.indexOf('/api/unlock-image')).toBeGreaterThanOrEqual(0);
-  expect(paths.indexOf('/api/unlock-image')).toBeLessThan(paths.indexOf('/api/display-config'));
-  expect(paths.indexOf('/api/display-config')).toBeLessThan(paths.indexOf('/api/lock-image'));
+  expect(paths).toContain('/api/display-config');
+  expect(paths).not.toContain('/api/lock-image');
+  expect(paths).not.toContain('/api/unlock-image');
 });
 
 test('web Settings names the release version and leaves updates to the service worker', async ({page}) => {

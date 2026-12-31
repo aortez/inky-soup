@@ -1,3 +1,5 @@
+import {FAVORITE} from './tags.js';
+
 // The slideshow's status from GET /api/slideshow, in plain words. A frame from
 // before tags has no `settings.rotation_tags`, and needs a software update for
 // the slideshow controls.
@@ -31,30 +33,48 @@ export function validateSlideshow(status) {
 }
 
 const pauses = {
-  disabled: 'The slideshow is off.',
-  storage_error: 'The frame couldn’t save its schedule. Change a setting to try again.',
-  editing: 'Paused while a photo is open for editing. Choose Finish editing on the device that has it open.',
-  display_busy: 'Paused while the display refreshes.',
-  needs_processing: 'The matching photos need processing. Reconnect and keep the app open to rebuild them.',
-  retry_backoff: 'Paused after a failed display. The frame tries again in a minute.',
-  rescue: 'Paused while the frame shows its WiFi reconnection card.',
+  storage_error: 'The frame couldn’t save the schedule. Change a setting to try again.',
+  editing: 'Waiting for a photo update to finish.',
+  display_busy: 'This refresh will finish even if you stop.',
+  needs_processing: 'Photos need processing. Reconnect and keep the app open to rebuild them.',
+  retry_backoff: 'The last refresh failed. The frame will try again in a minute.',
+  rescue: 'The frame is showing its WiFi setup card. Reconnect it to resume.',
 };
 
-const photos = count => `${count} ${count === 1 ? 'photo' : 'photos'}`;
-
-export function describeSlideshow(status, now = Date.now()) {
-  const reason = status.paused_reason;
-  let summary = '';
-  if (reason === 'no_matching_photos') {
-    summary = status.settings.rotation_all_photos ? 'The frame has no photos yet.' : 'No photo has these tags yet.';
-  } else if (reason) {
-    // A newer frame can report a reason this app doesn't know.
-    summary = Object.hasOwn(pauses, reason) ? pauses[reason] : `Paused (${reason}).`;
+// The frame retains the last display time when stopped. Starting an overdue
+// slideshow can change the display immediately, even after editing the interval.
+export function describeSlideshow(status, {now = Date.now(), refreshing = false, customHours} = {}) {
+  const {settings, matching_count: total, ready_count: ready, next_filename: filename, next_due_at: due} = status;
+  const {rotation_enabled: enabled, rotation_all_photos: all, rotation_tags: tags} = settings;
+  const favorites = !all && tags.length === 1 && tags[0] === FAVORITE;
+  const noun = favorites ? 'favorite' : 'photo';
+  const count = !total ? (all ? 'No photos on this frame' : favorites ? 'No favorites yet' : 'No matching photos')
+    : `${ready < total ? `${ready} of ` : ''}${total} ${noun}${total === 1 ? '' : 's'} ready`;
+  const reason = refreshing && enabled ? 'display_busy' : status.paused_reason;
+  const paused = enabled && Boolean(reason);
+  const state = !enabled ? 'Off' : !paused ? 'On' : reason === 'no_matching_photos' ? 'Waiting' : 'Paused';
+  let detail = '', next = '';
+  if (refreshing && !enabled) {
+    detail = 'Finishing the current refresh.';
+  } else if (reason && reason !== 'disabled' && reason !== 'no_matching_photos') {
+    detail = Object.hasOwn(pauses, reason) ? pauses[reason] : `Paused (${reason}).`;
+  } else if (!total) {
+    detail = all ? 'Add photos to the gallery.' : favorites ? 'Star photos or choose All photos.' : 'Choose another tag or All photos.';
+  } else if (!ready) {
+    detail = pauses.needs_processing;
+  } else if (!enabled && customHours === null) {
+    detail = 'Enter 1–168 whole hours.';
+  } else {
+    // Start also saves a typed interval. A running slideshow keeps its old
+    // schedule until Set interval succeeds.
+    const when = !enabled && customHours ? due + (customHours - settings.rotation_interval_hours) * 3600000 : due;
+    const time = new Date(when).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+    if (!enabled) {
+      detail = when <= now ? 'Starting may change the photo right away.' : `First change · ${time} if you start now`;
+    } else {
+      next = `Next photo · ${when <= now ? 'Due now' : time}`;
+    }
   }
-  if (status.next_filename && (!reason || status.settings.rotation_enabled)) {
-    const due = status.next_due_at <= now ? 'due now' : new Date(status.next_due_at)
-      .toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
-    summary += `${summary ? ' ' : ''}Next photo: ${status.next_filename}, ${due}.`;
-  }
-  return `${summary} ${photos(status.matching_count)} to show, ${status.ready_count} ready.`;
+  if (paused && filename && reason !== 'display_busy') next = 'Next after the pause';
+  return {state, count, detail, next};
 }

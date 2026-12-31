@@ -23,8 +23,8 @@ async function clickThumbnail(page, filename) {
   await expect(page.locator('#detailView')).toBeVisible();
 
   // Wait for processing to complete.
-  await expect(page.locator('#filterProcessing')).toHaveText('', { timeout: 1000 });
-  await expect(page.locator('#ditherProcessing')).toHaveText('', { timeout: 1000 });
+  await expect(page.locator('#filterProcessing')).toHaveText('');
+  await expect(page.locator('#ditherProcessing')).toHaveText('');
 }
 
 test.describe('Image Locking', () => {
@@ -119,9 +119,20 @@ test.describe('Image Locking', () => {
 
       // User B changes settings and saves.
       await pageB.locator('.filter-btn[data-filter="lanczos"]').click();
-      await expect(pageB.locator('#filterProcessing')).toHaveText('', { timeout: 1000 });
-      await saveBtnB.click();
-      await expect(pageB.locator('#filterStatus')).toContainText('saved', { timeout: 1000 });
+      await expect(pageB.locator('#filterProcessing')).toHaveText('');
+      // Saving rebuilds the full-size image. Verify the final upload and
+      // persisted adjustment before handing the lock back to user A.
+      const [saved] = await Promise.all([
+        pageB.waitForResponse('**/api/upload-dithered', { timeout: 15000 }),
+        saveBtnB.click(),
+      ]);
+      expect(saved.ok()).toBe(true);
+      await expect(pageB.locator('#filterStatus')).toHaveText('✓ Filter saved');
+      const photos = await (await pageB.request.get('/api/images')).json();
+      expect(photos.find(photo => photo.filename === uniqueFilename)).toMatchObject({
+        filter: 'lanczos',
+        needs_processing: false,
+      });
 
       // User B exits → releases lock.
       await pageB.locator('.back-button').click();

@@ -157,7 +157,7 @@ test('a frame that changes identity during handshake is never remembered or writ
 });
 
 
-test('resume rebinds a saved draft and reacquires its edit lease at the verified address',async({page})=>{
+test('resume rebinds a saved draft at its verified new address without taking a lease',async({page})=>{
   await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
   await page.evaluate(async()=>{
     const canvas=document.createElement('canvas');canvas.width=10;canvas.height=10;
@@ -168,14 +168,14 @@ test('resume rebinds a saved draft and reacquires its edit lease at the verified
       tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
     });db.close();
   });
-  await page.reload();await expect(page.locator('#lock-status')).toContainText('Editing this photo.');
+  await page.reload();await expect(page.locator('#save')).toBeEnabled();
   await page.evaluate(()=>{window.apiCalls=[];window.scenario.moved=true;window.resumeFrame();});
   await expect(page.locator('#address')).toHaveValue('http://192.168.1.9:8000');
-  await expect(page.locator('#lock-status')).toContainText('Editing this photo.');
+  await expect(page.locator('#save')).toBeEnabled();
   await expect(page.locator('#fit')).toBeEnabled();
   const writes=await page.evaluate(()=>window.apiCalls.filter(call=>call.method==='POST'));
-  expect(writes.length).toBeGreaterThan(0);
-  expect(writes.every(call=>call.base==='http://192.168.1.9:8000'&&call.path==='/api/lock-image')).toBe(true);
+  expect(writes).toHaveLength(0);
+  await expect(page.locator('#delete')).toBeVisible();
 });
 
 test('switching frames after an unavailable startup preserves the other frame job',async({page})=>{
@@ -196,7 +196,7 @@ test('switching frames after an unavailable startup preserves the other frame jo
   expect(await page.evaluate(()=>window.apiCalls.every(call=>call.method==='GET'))).toBe(true);
 });
 
-for (const jobStatus of ['Completed', 'Failed']) test(`remembered ${jobStatus} job restores the original draft edit lease`,async({page})=>{
+for (const jobStatus of ['Completed', 'Failed']) test(`remembered ${jobStatus} job restores the draft without claiming the photo`,async({page})=>{
   await bridge(page,{jobStatus});await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
   await page.evaluate(async()=>{
     const canvas=document.createElement('canvas');canvas.width=10;canvas.height=10;
@@ -212,8 +212,8 @@ for (const jobStatus of ['Completed', 'Failed']) test(`remembered ${jobStatus} j
   await expect(page.locator('#activity-title')).toHaveText(jobStatus === 'Completed' ? 'Your new view is ready.' : 'The display could not refresh.');
   await expect(page.locator('#preview-status')).toContainText('Ready.');
   await expect(page.locator('#fit')).toBeEnabled();
-  await expect(page.locator('#lock-status')).toContainText('Editing this photo.');
-  expect(await page.evaluate(()=>window.apiCalls.filter(call=>call.path==='/api/lock-image'))).toHaveLength(1);
+  await expect(page.locator('#save')).toBeEnabled();
+  expect(await page.evaluate(()=>window.apiCalls.filter(call=>call.path==='/api/lock-image'))).toHaveLength(0);
 });
 
 

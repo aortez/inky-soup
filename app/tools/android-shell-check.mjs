@@ -122,7 +122,7 @@ try {
     if (Date.now() > minimizeDeadline) throw new Error('Back did not minimize the app.');
     await new Promise(resolve => setTimeout(resolve, 200));
   }
-  result.checks.push('Back from Create saves the draft and minimizes the app.');
+  result.checks.push('Back from Edit saves the draft and minimizes the app.');
   shell('svc', 'wifi', 'disable');
   shell('svc', 'data', 'disable');
   shell('am', 'force-stop', pkg);

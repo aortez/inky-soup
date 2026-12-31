@@ -64,6 +64,7 @@ struct FlashSubmission {
 
 #[derive(Debug, FromForm)]
 struct UploadSubmission<'v> {
+    session_id: Option<String>,
     // TODO: validator for any image type that seems to work with the
     // flashing script.
     // #[field(validate = ext(ContentType::PNG))]
@@ -84,6 +85,8 @@ struct SubmitNewImage<'v> {
 #[derive(Serialize, Clone)]
 #[serde(crate = "rocket::serde")]
 struct GalleryImage {
+    original_version: Option<String>,
+    cache_operation_id: Option<String>,
     tags: Vec<String>,
     path: String,
     filename: String,
@@ -238,6 +241,21 @@ fn sanitize_filename(filename: &str) -> Option<String> {
     Some(name.to_string())
 }
 
+// Publishing a replacement by rename gives it a different inode even if the
+// size and the filesystem timestamps match. Without this information clients
+// fall back to comparing the original bytes.
+#[cfg(unix)]
+fn original_version(path: &std::path::Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::metadata(path).ok()?;
+    Some(format!("{}-{}-{}-{}", meta.ino(), meta.ctime(), meta.ctime_nsec(), meta.len()))
+}
+
+#[cfg(not(unix))]
+fn original_version(_path: &std::path::Path) -> Option<String> {
+    None
+}
+
 fn get_gallery_images() -> Vec<GalleryImage> {
     let mut images: Vec<GalleryImage> = Vec::new();
     let revision = display_settings::load_runtime_settings().rotation_revision;
@@ -269,7 +287,9 @@ fn get_gallery_images() -> Vec<GalleryImage> {
                 let meta = metadata::get_all_metadata(&filename);
 
                 images.push(GalleryImage {
+                    original_version: original_version(&path),
                     tags: meta.tags().to_vec(),
+                    cache_operation_id: meta.cache_operation_id,
                     path: image_path,
                     filename: filename.clone(),
                     thumb_ready: thumb_ready && meta.thumb_rotation_revision == revision
@@ -441,6 +461,7 @@ async fn unlock_image(
 #[derive(Serialize)]
 #[serde(crate = "rocket::serde")]
 struct UploadResponse {
+    original_version: Option<String>,
     success: bool,
     message: String,
     filename: String,
@@ -475,6 +496,7 @@ struct DitheredUpload<'v> {
 #[derive(Debug, FromForm)]
 struct CacheUpload<'v> {
     filename: String,
+    cache_operation_id: Option<String>,
     rotation_revision: Option<u64>,
     photo_rotation_revision: Option<u64>,
     filter: Option<String>,
@@ -663,6 +685,11 @@ async fn upload_cache(
             return Err(failure(Status::BadRequest, "Invalid filename"));
         }
     };
+    if form.cache_operation_id.as_ref().is_some_and(|id| {
+        id.is_empty() || id.len() > 128 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    }) {
+        return Err(failure(Status::BadRequest, "Invalid cache operation ID"));
+    }
     let Some(_storage) = storage::lock_for_editor(storage, locks_state, &filename, &form.session_id).await else {
         warn!("Upload cache denied for {}: session {} does not own lock", filename, form.session_id);
         return Err(failure(Status::Forbidden, "You do not have edit access to this image"));
@@ -713,6 +740,7 @@ async fn upload_cache(
             if let Some(value) = brightness { meta.brightness = value; }
             if let Some(value) = contrast { meta.contrast = value; }
             if let Some(value) = dither_algorithm { meta.dither_algorithm = value; }
+            meta.cache_operation_id = form.cache_operation_id.clone();
             meta.cache_version = 2;
             meta.cache_rotation_revision = revision;
             meta.cache_photo_revision = meta.photo_rotation_revision;
@@ -917,9 +945,10 @@ async fn submit_new_image(
     _origin: BrowserWrite,
     mut form: Form<SubmitNewImage<'_>>,
     storage: &State<StorageLock>,
+    locks: &State<ImageLocksState>,
 ) -> Result<Json<UploadResponse>, Failure> {
     let _storage = storage.lock().await;
-    let file = &mut form.submission.file;
+    let UploadSubmission { file, session_id } = &mut form.submission;
 
     // Get the full original filename including extension.
     // TempFile::name() strips extensions, so use raw_name() instead.
@@ -932,38 +961,64 @@ async fn submit_new_image(
 
     info!("Upload started: {}", filename);
 
-    // Save as new image in gallery.
     let image_file_path = config::original_path(&filename);
+    // Older clients reserve a new UUID without sending the session ID.
+    // Reject known conflicts before copying the upload on the Pi's SD card.
+    let conflicts = |active: &HashMap<String, image_locks::ImageLock>| {
+        (session_id.is_some() || image_file_path.exists())
+            && image_locks::is_edited_by_another(active, &filename, session_id.as_deref())
+    };
+    if conflicts(&*locks.lock().await) {
+        return Err(failure(Status::Conflict, "Another device is updating this photo."));
+    }
+
+    // Stage on the same filesystem, out of the gallery. StorageLock serializes
+    // uploads, so a failed or interrupted write can reuse this one staging file.
+    metadata::ensure_metadata_dir();
+    let staged = config::metadata_dir().join("upload.tmp");
+    if let Err(error) = file.copy_to(&staged).await {
+        let _ = fs::remove_file(&staged);
+        return Err(failure(Status::InternalServerError, format!("Upload failed: {error}")));
+    }
+
+    // A writer may have acquired the name during the copy. Recheck and hold
+    // the lease map through publication.
+    let active = locks.lock().await;
+    if conflicts(&active) {
+        let _ = fs::remove_file(&staged);
+        return Err(failure(Status::Conflict, "Another device is updating this photo."));
+    }
     let mut pending = metadata::get_all_metadata(&filename);
+    pending.cache_operation_id = None;
     pending.processing_pending = true;
     if let Err(error) = metadata::try_save_metadata(&filename, &pending) {
+        let _ = fs::remove_file(&staged);
         return Err(failure(Status::InternalServerError, format!("Could not start image upload: {error}")));
     }
-    match file.copy_to(&image_file_path).await {
-        Ok(_) => {
-            // Replacing an original cannot leave the previous photo eligible
-            // for automatic display while its new pixels are being prepared.
-            for path in [config::cache_path(&filename), config::thumb_path(&filename), config::dithered_path(&filename)] {
-                if let Err(error) = fs::remove_file(&path) {
-                    if error.kind() != std::io::ErrorKind::NotFound {
-                        return Err(failure(Status::InternalServerError,
-                            format!("Could not invalidate old image: {error}")));
-                    }
-                }
+    if let Err(error) = fs::rename(&staged, &image_file_path) {
+        let _ = fs::remove_file(&staged);
+        return Err(failure(Status::InternalServerError, format!("Upload failed: {error}")));
+    }
+    drop(active);
+
+    // Replacing an original cannot leave the previous photo eligible
+    // for automatic display while its new pixels are being prepared.
+    for path in [config::cache_path(&filename), config::thumb_path(&filename), config::dithered_path(&filename)] {
+        if let Err(error) = fs::remove_file(&path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(failure(Status::InternalServerError,
+                    format!("Could not invalidate old image: {error}")));
             }
-            info!("Upload completed: {}", filename);
-            // Cache is now generated client-side and uploaded separately via /api/upload-cache.
-            Ok(Json(UploadResponse {
-                success: true,
-                message: "Upload completed successfully".to_string(),
-                filename,
-            }))
-        }
-        Err(e) => {
-            error!("Upload failed for {}: {}", filename, e);
-            Err(failure(Status::InternalServerError, format!("Upload failed: {}", e)))
         }
     }
+    info!("Upload completed: {}", filename);
+    // Cache is now generated client-side and uploaded separately via /api/upload-cache.
+    Ok(Json(UploadResponse {
+        original_version: original_version(&image_file_path),
+        success: true,
+        message: "Upload completed successfully".to_string(),
+        filename,
+    }))
 }
 
 /// Fairing to spawn background cleanup task.

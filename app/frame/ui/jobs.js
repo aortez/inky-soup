@@ -5,20 +5,15 @@ import {state, rememberJob} from '../core/state.js';
 import {identifyFrame} from '../services/frame-discovery.js';
 import {request} from '../services/frame-client.js';
 import {activity, controls} from './render.js';
-import {acquireEditLock} from './edit-lock.js';
 import {refreshGallery, regenerateGallery} from './gallery.js';
 import {refreshSlideshow} from './slideshow.js';
 
 async function finishJob(job) {
   if (state.job !== job) return;
   if (state.connected && state.frame?.base === job.base) {
-    // Keep the job active until editing is restored, so frame selection cannot
-    // race the gallery request or acquire a lease on the wrong frame.
     try {await refreshGallery({refreshStatus:false});}
     catch (error) {el['gallery-status'].textContent = error.message;}
     if (state.job !== job || state.connecting) return;
-    await acquireEditLock();
-    if (state.job !== job) return;
   }
   rememberJob(null); controls();
   if (!state.connected || state.frame?.base !== job.base) return;

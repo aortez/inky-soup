@@ -82,7 +82,7 @@ try {
   await page.locator('#refresh-gallery').click();
   await page.locator('#gallery .gallery-photo').filter({hasText:record.draft.sourceFilename}).click();
   await page.waitForFunction(()=>!document.querySelector('#send').disabled,null,{timeout:90000});
-  record.checks.push('Uploaded original downloads, reopens, and acquires its editing lock.');
+  record.checks.push('Uploaded original downloads and opens with display controls ready.');
   record.bridgeFiles=shell('run-as','pizza.allan.frame','ls','cache/frame-transfers');
   assert.equal(record.bridgeFiles,'');
   assert.deepEqual(external,[]); assert.deepEqual(errors,[]);

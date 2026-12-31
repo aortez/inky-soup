@@ -11,8 +11,8 @@ export const state = {
   // The running task and frame connection, named as in core/operations.js.
   operation: null, connection: null,
   processing: false, processor: null, generation: 0,
-  previewUrl: null, beforeUrl: null, galleryUrls: [], job: null, pollTimer: null,
-  view: 'editor', previewMode: 'display', lock: null, imports: [], importing: false, pendingPhotoImport: null,
+  previewUrl: null, beforeUrl: null, galleryUrls: new Map(), job: null, pollTimer: null,
+  view: 'editor', previewMode: 'display', imports: [], importing: false, pendingPhotoImport: null,
   galleryTag: '', slideshow: null, slideshowGeneration: 0, slideshowTimer: null,
   slideshowIntervalDirty: false,
   session: null, installPrompt: null,

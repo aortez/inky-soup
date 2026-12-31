@@ -918,17 +918,19 @@ fn run(args: &Args) -> Result<Value> {
             }
             let upload = frame.multipart(
                 "upload",
-                multipart::Form::new().part(
-                    "submission.file",
-                    multipart::Part::bytes(bytes.clone())
-                        .file_name(filename.clone())
-                        .mime_str(match extension.to_ascii_lowercase().as_str() {
-                            "png" => "image/png",
-                            "webp" => "image/webp",
-                            "gif" => "image/gif",
-                            _ => "image/jpeg",
-                        })?,
-                ),
+                multipart::Form::new()
+                    .text("submission.session_id", session.clone())
+                    .part(
+                        "submission.file",
+                        multipart::Part::bytes(bytes.clone())
+                            .file_name(filename.clone())
+                            .mime_str(match extension.to_ascii_lowercase().as_str() {
+                                "png" => "image/png",
+                                "webp" => "image/webp",
+                                "gif" => "image/gif",
+                                _ => "image/jpeg",
+                            })?,
+                    ),
             );
             let upload = match upload {
                 Ok(upload) if upload["filename"] == filename => upload,

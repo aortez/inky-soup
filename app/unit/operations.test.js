@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {allowed, begin, end} from '../frame/core/operations.js';
 
 const idle = {imports: []};
-const tasks = ['choose', 'delete', 'forget', 'import', 'lock', 'open', 'orientation', 'slideshow', 'stop-slideshow', 'store', 'tag', 'test-card', 'update'];
+const tasks = ['choose', 'delete', 'forget', 'import', 'open', 'orientation', 'slideshow', 'stop-slideshow', 'store', 'tag', 'test-card', 'update'];
 const connections = ['connect', 'discover', 'reconnect', 'select-frame'];
 const names = [...tasks, ...connections, 'adjust', 'preview-profile', 'refresh', 'setup'].sort();
 const permitted = held => names.filter(name => allowed({...idle, ...held}, name));
@@ -22,7 +22,7 @@ test('tasks and connections keep separate slots, and a running task holds back e
 });
 
 test('editing and work that needs a connected frame go on while a frame connects', () => {
-  assert.deepEqual(permitted({connecting: true}), ['adjust', 'choose', 'delete', 'import', 'lock', 'refresh', 'setup']);
+  assert.deepEqual(permitted({connecting: true}), ['adjust', 'choose', 'import', 'refresh', 'setup']);
 });
 
 test('a display job permits reconnecting to follow it and stopping future slideshow changes', () => {

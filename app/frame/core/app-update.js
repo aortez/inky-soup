@@ -71,7 +71,7 @@ export function updateDecision(installed, release) {
 export const formatSize = bytes => `${(bytes / 1e6).toFixed(1)} MB`;
 
 export function describeUpdate(update, blocked = '') {
-  if (!update) return 'Updates are checked automatically a few times a day.';
+  if (!update) return 'Checks for updates automatically.';
   const version = update.release?.version_name;
   const notes = update.release?.notes ? ` ${update.release.notes}` : '';
   switch (update.status) {

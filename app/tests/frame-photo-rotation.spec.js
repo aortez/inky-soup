@@ -17,8 +17,8 @@ async function fixture(page) {
   return {name:'corners.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')};
 }
 
-async function frame(page, {pending = false, failThumb = false, failRotation = null} = {}) {
-  const photos = pending ? [{filename:'saved.png', photo_rotation_degrees:270, photo_rotation_revision:4, needs_processing:true, thumb_ready:false}] : [];
+async function frame(page, {pending = false, failThumb = false, failRotation = null, photos = []} = {}) {
+  if (pending) photos.push({filename:'saved.png', photo_rotation_degrees:270, photo_rotation_revision:4, needs_processing:true, thumb_ready:false});
   let source;
   let jobStatus = 'Flashing';
   let stale = false;
@@ -45,6 +45,7 @@ async function frame(page, {pending = false, failThumb = false, failRotation = n
       }
       if (photo.photo_rotation_degrees !== change.photo_rotation_degrees) {
         photo.photo_rotation_degrees = change.photo_rotation_degrees; photo.photo_rotation_revision++;
+        photo.needs_processing = true;
       }
       photo.operation = change;
       if (failRotation === 'after') {failRotation=null;return route.abort('failed');}
@@ -99,6 +100,7 @@ test('accepted photo revision survives a partial upload and retry', async ({page
   const f = await frame(page,{failThumb:true}); await choose(page,f.file);
   await page.locator('#photo_rotation_degrees').selectOption('180'); await expect(page.locator('#save')).toBeEnabled();
   await page.locator('#save').click(); await expect(page.locator('#activity-detail')).toContainText('Thumbnail interrupted');
+  await expect(page.locator('#draft-status')).toBeVisible();
   await expect(page.locator('#save')).toBeEnabled(); await page.locator('#save').click();
   await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
   expect(f.requests.filter(r=>r.path==='/upload')).toHaveLength(1);
@@ -243,15 +245,83 @@ for (const identity of ['copied', 'deleted']) {
   });
 }
 
+test('a second device rebuilding the photo preserves a lost rotation receipt', async ({page, browser}) => {
+  const f = await frame(page, {failRotation:'after'});
+  await choose(page, f.file);
+  await page.locator('#photo_rotation_degrees').selectOption('90');
+  await page.locator('#brightness').fill('25');
+  await page.locator('#brightness').dispatchEvent('change');
+  await page.locator('#save').click();
+  await expect(page.locator('#activity-detail')).toContainText('Cannot reach the frame');
+  const receipt = f.photos[0].operation;
+  const second = await browser.newPage();
+  try {
+    const rebuild = await frame(second, {photos:f.photos});
+    await expect(second.locator('#import-summary')).toContainText('1 of 1 saved');
+    expect(rebuild.requests.some(r => r.path === '/api/settings/photo-rotation')).toBe(false);
+    expect(f.photos[0].operation).toEqual(receipt);
+  } finally {await second.close();}
+  await page.locator('#save').click();
+  await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
+  expect(f.photos).toHaveLength(1);
+  expect(field(f.requests.find(r => r.path === '/api/upload-cache').body, 'brightness')).toBe('25');
+});
+
+for (const step of ['rotation', 'cache']) {
+  test(`a failed retry after a lost ${step} response still shows unsaved changes`, async ({page}) => {
+    const photo = {filename:'saved.png', photo_rotation_degrees:0, photo_rotation_revision:0, needs_processing:false, thumb_ready:true};
+    const f = await frame(page, {photos:[photo],failRotation:step === 'rotation' ? 'after' : null});
+    await page.locator('#gallery-tab').click();
+    await page.getByRole('button',{name:'saved.png',exact:true}).click();
+    await expect(page.locator('#save')).toBeEnabled();
+    await expect(page.locator('#draft-status')).toBeHidden();
+    if (step === 'rotation') await page.locator('#photo_rotation_degrees').selectOption('90');
+    else {
+      await page.locator('#brightness').fill('25');
+      await page.locator('#brightness').dispatchEvent('change');
+    }
+    let loseReply = step === 'cache';
+    await page.route('**/api/upload-cache', async route => {
+      if (loseReply) {
+        loseReply = false;
+        photo.needs_processing = true;
+        photo.brightness = Number(field(route.request().postData(), 'brightness'));
+        return route.abort('failed');
+      }
+      await route.fulfill({status:500,json:{message:'Cache interrupted'}});
+    });
+    await page.locator('#save').click();
+    await expect(page.locator('#activity-detail')).toContainText('Cannot reach the frame');
+    await page.locator('#save').click();
+    await expect(page.locator('#activity-detail')).toContainText('Cache interrupted');
+    expect(f.photos[0].needs_processing).toBe(true);
+    expect((await storedDraft(page)).sourceComplete).toBe(false);
+    await expect(page.locator('#draft-status')).toBeVisible();
+  });
+}
+
+test('retrying a failed rebuild uses the latest rotation without submitting a rotation', async ({page}) => {
+  const f = await frame(page,{pending:true,failThumb:true});
+  await expect(page.locator('#import-summary')).toContainText('1 failed');
+  f.photos[0].photo_rotation_degrees = 90;
+  f.photos[0].photo_rotation_revision++;
+  await page.locator('#retry-imports').click();
+  await expect(page.locator('#import-summary')).toContainText('1 of 1 saved');
+  expect(f.requests.some(r => r.path === '/api/settings/photo-rotation')).toBe(false);
+  expect(f.requests.filter(r => r.path === '/api/upload-cache').map(r => field(r.body,'photo_rotation_revision'))).toEqual(['4','5']);
+});
+
 test('regenerating a saved photo keeps its source rotation and rejects stale edits', async ({page}) => {
   const f = await frame(page,{pending:true});
   await expect(page.locator('#import-summary')).toContainText('1 of 1 saved');
-  expect(JSON.parse(f.requests.find(r=>r.path==='/api/settings/photo-rotation').body)).toMatchObject({photo_rotation_degrees:270,expected_revision:4});
+  expect(f.requests.some(r => r.path === '/api/settings/photo-rotation')).toBe(false);
+  expect(f.requests.filter(r => r.path.startsWith('/api/upload-')).map(r => field(r.body,'photo_rotation_revision'))).toEqual(['4','4','4']);
   await page.locator('#gallery-tab').click(); await page.getByRole('button',{name:'saved.png',exact:true}).click();
   await expect(page.locator('#save')).toBeEnabled(); f.stale();
   await page.locator('#photo_rotation_degrees').selectOption('90'); await expect(page.locator('#save')).toBeEnabled();
   const uploads = f.requests.filter(r=>r.path.startsWith('/api/upload-')).length;
   await page.locator('#save').click(); await expect(page.locator('#activity-detail')).toContainText('rotated elsewhere');
+  await expect(page.locator('#save-copy')).toBeEnabled();
   expect(f.requests.filter(r=>r.path.startsWith('/api/upload-'))).toHaveLength(uploads);
 });
 
@@ -260,6 +330,8 @@ test('orientation card tracks progress in Settings and leaves the photo draft an
   const f = await frame(page); await choose(page,f.file);
   await page.locator('#photo_rotation_degrees').selectOption('90'); await expect(page.locator('#save')).toBeEnabled();
   await page.locator('#settings-tab').click();
+  await page.locator('#orientation-card summary').click();
+  await expect(page.locator('#test-warning')).toBeVisible();
   await page.locator('#orientation').selectOption('90'); await expect(page.locator('#test-orientation')).toBeDisabled();
   await page.locator('#orientation').selectOption('0'); await expect(page.locator('#test-orientation')).toBeEnabled();
   await page.locator('#test-orientation').click(); await expect(page.locator('#test-activity-title')).toHaveText('Refreshing your frame…');

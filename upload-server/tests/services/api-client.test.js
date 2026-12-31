@@ -54,7 +54,8 @@ describe('legacy API client failures', () => {
 
       open() {}
 
-      send() {
+      send(form) {
+        expect(form.get('submission.session_id')).toBe('editor');
         this.status = status;
         this.responseText = responseText;
         this.listeners.load();
@@ -62,7 +63,7 @@ describe('legacy API client failures', () => {
     });
     const onError = vi.fn();
     const onSuccess = vi.fn();
-    uploadOriginalImage(new Blob(['photo']), () => {}, onSuccess, onError);
+    uploadOriginalImage(new Blob(['photo']), () => {}, onSuccess, onError, 'editor');
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError.mock.calls[0][0].message).toBe(message);
   });

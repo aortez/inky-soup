@@ -300,11 +300,13 @@ export async function deleteImage(filename, sessionId) {
  * @param {Function} onProgress - Progress callback (event).
  * @param {Function} onSuccess - Success callback (response).
  * @param {Function} onError - Error callback (error).
+ * @param {string} [sessionId] - Owner of the reserved filename.
  * @returns {XMLHttpRequest} The XHR object (for abort if needed).
  */
-export function uploadOriginalImage(file, onProgress, onSuccess, onError) {
+export function uploadOriginalImage(file, onProgress, onSuccess, onError, sessionId) {
   const formData = new FormData();
   formData.append('submission.file', file);
+  if (sessionId) formData.append('submission.session_id', sessionId);
 
   const xhr = new XMLHttpRequest();
 
