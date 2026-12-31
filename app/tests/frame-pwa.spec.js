@@ -45,7 +45,7 @@ test('active app version launches without fetching a newer HTML shell', async ({
     return route.fulfill({contentType: 'text/html', body: '<h1>Different release</h1>'});
   });
   await page.reload();
-  await expect(page.locator('#editor-heading')).toHaveText('Edit photo');
+  await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
   expect(navigations).toBe(0);
 });
 

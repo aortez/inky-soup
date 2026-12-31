@@ -84,7 +84,7 @@ try {
   assert.equal(await page.locator('#setup-ssid').inputValue(),'');
   record.address = await page.locator('#address').inputValue();
   record.profile = await page.locator('#frame-detail').textContent();
-  assert.equal(record.profile,'Connected · 600 × 448');
+  assert.equal(record.profile,'Connected frame · 5.7″');
   record.checks.push('WiFi retry and direct native API configuration/gallery handoff succeed for the selected small Pi.');
   writeFileSync(output.replace(/\.json$/, '-success.png'), adb('exec-out','screencap','-p'));
   await page.locator('#setup-done').click();

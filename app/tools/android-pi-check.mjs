@@ -36,6 +36,7 @@ try {
   await page.waitForFunction(()=>!document.querySelector('#connect').disabled);
   if (!values.connected) {
     await page.locator('#connection').evaluate(el=>el.open=true);
+    await page.locator('#manual-address').evaluate(el=>el.open=true);
     await page.locator('#address').fill(base);
     await page.locator('#connect').click();
   }
@@ -52,11 +53,11 @@ try {
   assert.deepEqual(record.dimensions,[config.width,config.height]);
   const started=Date.now();
   await page.locator(values.flash?'#send':'#save').click();
-  await page.waitForFunction(()=>['Your new view is ready.','Photo saved.','Could not finish saving','The display could not refresh.'].includes(document.querySelector('#activity-title').textContent),null,{timeout:180000});
+  await page.waitForFunction(()=>['Photo displayed.','Photo saved.','Could not finish saving','The display could not refresh.'].includes(document.querySelector('#activity-title').textContent),null,{timeout:180000});
   record.elapsedMs=Date.now()-started;
   record.activity=await page.locator('#activity-title').textContent();
   record.detail=await page.locator('#activity-detail').textContent();
-  assert.equal(record.activity,values.flash?'Your new view is ready.':'Photo saved.',record.detail);
+  assert.equal(record.activity,values.flash?'Photo displayed.':'Photo saved.',record.detail);
   record.job=await page.locator('#job-info').textContent();
   if (values.flash) {
     const jobId = /^Job (\d+)/.exec(record.job)?.[1];
@@ -80,7 +81,7 @@ try {
   await page.waitForFunction(()=>!document.querySelector('#save').disabled);
   await page.locator('#gallery-tab').click();
   await page.locator('#refresh-gallery').click();
-  await page.locator('#gallery .gallery-photo').filter({hasText:record.draft.sourceFilename}).click();
+  await page.locator(`#gallery .gallery-item[data-filename="${record.draft.sourceFilename}"] .gallery-photo`).click();
   await page.waitForFunction(()=>!document.querySelector('#send').disabled,null,{timeout:90000});
   record.checks.push('Uploaded original downloads and opens with display controls ready.');
   record.bridgeFiles=shell('run-as','pizza.allan.frame','ls','cache/frame-transfers');

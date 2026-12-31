@@ -53,7 +53,7 @@ export async function pollJob() {
     const elapsed = current.started_at ? Math.max(0, Math.round(((current.finished_at || Date.now()) - current.started_at) / 1000)) : null;
     el['job-info'].textContent = `Job ${job.id} · ${current.status}${elapsed === null ? '' : ` · ${elapsed}s since refresh started`} · ${current.filename}`;
     if (current.status === 'Completed') {
-      jobActivity(job.kind === 'test-card' ? 'Orientation test card displayed.' : 'Your new view is ready.', 'The frame has finished refreshing.', false, 'complete');
+      jobActivity(job.kind === 'test-card' ? 'Orientation test card displayed.' : 'Photo displayed.', '', false, 'complete');
       await finishJob(job); return;
     }
     if (current.status === 'Failed') {

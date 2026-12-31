@@ -59,38 +59,70 @@ async function bridge(page, scenario = {}) {
 
 test('reused IP discovers saved identity, persists new address, and reconnects after restart',async({page})=>{
   await bridge(page,{moved:true});await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   expect(await page.locator('#address').inputValue()).toBe('http://192.168.1.9:8000');
   const calls=await page.evaluate(()=>window.apiCalls);
   expect(calls.filter(call=>call.base==='http://192.168.1.2:8000').every(call=>call.path==='/api/device')).toBe(true);
-  await page.reload();await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await page.reload();await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   expect(await page.evaluate(()=>window.discoveries)).toBe(0);
 });
 test('two same-name frames remain distinct, selected model persists, forget never deletes photos',async({page})=>{
-  await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.locator('#connection > summary').click();
-  await expect(page.locator('#frame-picker option')).toHaveText(['Choose a frame','Kitchen · 5.7″ · aaaaaa','Kitchen · 13.3″ · bbbbbb']);
+  await expect(page.locator('#frame-picker option')).toHaveText(['Choose a frame','Kitchen · 5.7″','Kitchen · 13.3″']);
   await page.locator('#frame-picker').selectOption('b'.repeat(32));
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
-  await page.reload();await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
+  await page.reload();await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
   await page.locator('#connection > summary').click();
-  await expect(page.locator('#frame-picker option')).toHaveText(['Choose a frame','Kitchen · 5.7″ · aaaaaa','Kitchen · 13.3″ · bbbbbb']);
+  await expect(page.locator('#frame-picker option')).toHaveText(['Choose a frame','Kitchen · 5.7″','Kitchen · 13.3″']);
   await page.locator('#forget').click();
-  await expect(page.locator('#frame-name')).toHaveText('Your frame');
+  await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sparkle-frames-v1')).frames.map(frame=>frame.id))).toEqual(['a'.repeat(32)]);
   expect(await page.evaluate(()=>window.apiCalls.every(call=>call.method==='GET'))).toBe(true);
-  await page.reload();await expect(page.locator('#frame-name')).toHaveText('Your frame');
+  await page.reload();await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
 });
+test('WiFi and Bluetooth have distinct fills and share a disabled state during discovery', async ({page}) => {
+  await bridge(page);
+  await page.goto('/');
+  const card = page.locator('#connection');
+  await expect(card).toHaveClass(/connected/);
+  await page.locator('#connection > summary').click();
+  const wifi = page.getByRole('button', {name:'Find frames on WiFi'});
+  const bluetooth = page.getByRole('button', {name:'Add frame over Bluetooth'});
+  const fill = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor);
+  await expect(bluetooth).toBeEnabled();
+  const primary = await fill(wifi);
+  const secondary = await fill(bluetooth);
+  expect(secondary).not.toBe(primary);
+  expect(secondary).not.toBe(await fill(card));
+  expect(secondary).not.toBe('rgba(0, 0, 0, 0)');
+
+  await page.evaluate(() => {window.scenario.holdIdentity = true;});
+  await wifi.click();
+  await page.waitForFunction(() => typeof window.finishIdentity === 'function');
+  await expect(wifi).toBeDisabled();
+  await expect(bluetooth).toBeDisabled();
+  const disabled = await fill(wifi);
+  expect([primary, secondary]).not.toContain(disabled);
+  await expect(bluetooth).toHaveCSS('background-color', disabled);
+
+  await page.evaluate(() => window.finishIdentity());
+  await expect(wifi).toHaveCSS('background-color', primary);
+  await expect(bluetooth).toHaveCSS('background-color', secondary);
+  await bluetooth.click();
+  await expect(page.locator('#setup-dialog')).toBeVisible();
+});
+
 test('resume discovers an address change without setup',async({page})=>{
-  await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.evaluate(()=>{window.scenario.moved=true;window.resumeFrame();});
   await expect(page.locator('#address')).toHaveValue('http://192.168.1.9:8000');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await expect(page.locator('#setup-dialog')).not.toBeVisible();
 });
 for(const beforeResume of [false,true])for(const moved of [false,true])test(`picker result waits for frame verification; beforeResume=${beforeResume}, moved=${moved}`,async({page})=>{
   await bridge(page);await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   const png=await page.evaluate(()=>{
     const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
     const ctx=canvas.getContext('2d');ctx.fillStyle='#f00';ctx.fillRect(0,0,16,16);
@@ -108,7 +140,7 @@ for(const beforeResume of [false,true])for(const moved of [false,true])test(`pic
   expect(await page.evaluate(()=>window.apiCalls.filter(call=>call.method==='POST'))).toHaveLength(0);
   await page.evaluate(moved=>{window.scenario.moved=moved;window.finishIdentity();},moved);
   await expect(page.locator('#import-summary')).toHaveText('1 of 1 saved. Photos are saved without refreshing the display.');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   const calls=await page.evaluate(()=>window.apiCalls.filter(call=>call.method==='POST'));
   expect(calls.every(call=>call.base===`http://192.168.1.${moved?9:2}:8000`)).toBe(true);
   const writes=calls.map(call=>call.path);
@@ -118,7 +150,7 @@ for(const beforeResume of [false,true])for(const moved of [false,true])test(`pic
 });
 test('a picker result reports a failed reconnect without uploading to an unverified frame',async({page})=>{
   await bridge(page);await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.evaluate(()=>{window.apiCalls=[];window.scenario.holdIdentity=true;window.resumeFrame();});
   await expect.poll(()=>page.evaluate(()=>typeof window.finishIdentity)).toBe('function');
   await page.locator('#import-photos').setInputFiles({name:'picker.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64')});
@@ -129,7 +161,7 @@ test('a picker result reports a failed reconnect without uploading to an unverif
 });
 for(const restarted of [false,true])test(`remembered job is reconciled without resubmission; restarted=${restarted}`,async({page})=>{
   await bridge(page,{moved:true,job:true,restarted});await page.goto('/');
-  await expect(page.locator('#activity-title')).toHaveText(restarted?'Previous refresh status unavailable':'Your new view is ready.');
+  await expect(page.locator('#activity-title')).toHaveText(restarted?'Previous refresh status unavailable':'Photo displayed.');
   expect(await page.evaluate(()=>window.apiCalls.every(call=>call.method==='GET'))).toBe(true);
   expect(await page.evaluate(()=>localStorage.getItem('sparkle-job'))).toBeNull();
   if(restarted) expect(await page.evaluate(()=>window.apiCalls.some(call=>call.path.includes('/flash/status/')))).toBe(false);
@@ -158,7 +190,7 @@ test('a frame that changes identity during handshake is never remembered or writ
 
 
 test('resume rebinds a saved draft at its verified new address without taking a lease',async({page})=>{
-  await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await bridge(page);await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.evaluate(async()=>{
     const canvas=document.createElement('canvas');canvas.width=10;canvas.height=10;
     const blob=await new Promise(resolve=>canvas.toBlob(resolve));
@@ -184,20 +216,20 @@ test('switching frames after an unavailable startup preserves the other frame jo
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sparkle-job')).id)).toBe(7);
   await page.evaluate(()=>{window.scenario.missing=false;localStorage.setItem('test-network',JSON.stringify({missing:false}));});
   await page.locator('#frame-picker').selectOption('b'.repeat(32));
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
   expect(await page.evaluate(()=>window.apiCalls.filter(call=>call.path.includes('/api/flash/status/')))).toHaveLength(0);
   await page.reload();
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
   await page.locator('#connection > summary').click();
   await page.locator('#frame-picker').selectOption('a'.repeat(32));
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
-  await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
+  await expect(page.locator('#activity-title')).toHaveText('Photo displayed.');
   expect(await page.evaluate(()=>window.apiCalls.filter(call=>call.path.includes('/api/flash/status/')).map(call=>call.base))).toEqual(['http://192.168.1.2:8000']);
   expect(await page.evaluate(()=>window.apiCalls.every(call=>call.method==='GET'))).toBe(true);
 });
 
 for (const jobStatus of ['Completed', 'Failed']) test(`remembered ${jobStatus} job restores the draft without claiming the photo`,async({page})=>{
-  await bridge(page,{jobStatus});await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await bridge(page,{jobStatus});await page.goto('/');await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.evaluate(async()=>{
     const canvas=document.createElement('canvas');canvas.width=10;canvas.height=10;
     const blob=await new Promise(resolve=>canvas.toBlob(resolve));
@@ -209,7 +241,7 @@ for (const jobStatus of ['Completed', 'Failed']) test(`remembered ${jobStatus} j
     localStorage.setItem('sparkle-job',JSON.stringify({id:7,deviceId:'a'.repeat(32),instanceId:'c'.repeat(32),base:'http://192.168.1.2:8000',filename:'photo.jpg',createdAt:123}));
   });
   await page.reload();
-  await expect(page.locator('#activity-title')).toHaveText(jobStatus === 'Completed' ? 'Your new view is ready.' : 'The display could not refresh.');
+  await expect(page.locator('#activity-title')).toHaveText(jobStatus === 'Completed' ? 'Photo displayed.' : 'The display could not refresh.');
   await expect(page.locator('#preview-status')).toContainText('Ready.');
   await expect(page.locator('#fit')).toBeEnabled();
   await expect(page.locator('#save')).toBeEnabled();
@@ -219,7 +251,7 @@ for (const jobStatus of ['Completed', 'Failed']) test(`remembered ${jobStatus} j
 
 test('frame selection stays blocked until completed job cleanup finishes',async({page})=>{
   await bridge(page,{job:true,holdCompletionGallery:true});await page.goto('/');
-  await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  await expect(page.locator('#activity-title')).toHaveText('Photo displayed.');
   await expect.poll(()=>page.evaluate(()=>typeof window.finishGallery)).toBe('function');
   await expect(page.locator('#frame-picker')).toBeDisabled();
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sparkle-job')).id)).toBe(7);
@@ -239,16 +271,17 @@ test('a typed address adds another frame without discovery or forgetting the sel
     localStorage.setItem('sparkle-frames-v1',JSON.stringify(saved));
   });
   await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.evaluate(()=>{window.scenario.denied=true;window.apiCalls=[];});
   await page.locator('#connection > summary').click();
+  await page.locator('#manual-address summary').click();
   await page.locator('#address').fill('192.168.1.3');
   await page.locator('#connect').click();
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
   expect(await page.evaluate(()=>window.discoveries)).toBe(0);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sparkle-frames-v1')).frames.map(frame=>frame.id).sort())).toEqual(['a'.repeat(32),'b'.repeat(32)]);
   expect(await page.evaluate(()=>window.apiCalls.every(call=>call.base==='http://192.168.1.3:8000'&&call.method==='GET'))).toBe(true);
-  await page.reload();await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await page.reload();await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
 });
 
 test('corrupt saved settings offer recovery and allow a verified manual connection',async({page},testInfo)=>{
@@ -257,15 +290,16 @@ test('corrupt saved settings offer recovery and allow a verified manual connecti
   await page.goto('/');
   await expect(page.locator('#connection-status')).toContainText('Saved frame settings could not be read');
   await page.screenshot({path:testInfo.outputPath('registry-recovery.png'),fullPage:true});
+  await page.locator('#manual-address summary').click();
   await page.locator('#address').fill('192.168.1.2');
   await page.locator('#connect').click();
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sparkle-frames-v1')).selected)).toBe('a'.repeat(32));
 });
 
 test('picker persistence failure releases controls and can be retried',async({page})=>{
   await bridge(page);await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await page.evaluate(()=>{
     const original=Storage.prototype.setItem;
     Storage.prototype.setItem=function(key,value){
@@ -281,7 +315,7 @@ test('picker persistence failure releases controls and can be retried',async({pa
   await expect(page.locator('#frame-picker')).toHaveValue('a'.repeat(32));
   await page.evaluate(()=>{window.failSelection=false;});
   await page.locator('#frame-picker').selectOption('b'.repeat(32));
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
 });
 
 test('failed automatic reconnect exposes status retry and preserves the active job',async({page})=>{
@@ -294,26 +328,26 @@ test('failed automatic reconnect exposes status retry and preserves the active j
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('sparkle-job')).id)).toBe(7);
   await page.evaluate(()=>{window.scenario.missing=false;window.scenario.jobStatus='Completed';});
   await page.locator('#retry-status').click();
-  await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  await expect(page.locator('#activity-title')).toHaveText('Photo displayed.');
   expect(await page.evaluate(()=>window.apiCalls.every(call=>call.method==='GET'))).toBe(true);
 });
 
 
 test('committed selection survives stale WebView storage after process termination',async({page})=>{
   await bridge(page);await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   const stale = await page.evaluate(()=>localStorage.getItem('sparkle-frames-v1'));
   await page.locator('#connection > summary').click();
   await page.locator('#frame-picker').selectOption('b'.repeat(32));
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
   await expect(page.locator('#frame-picker')).toBeEnabled();
   // Android can restore an older localStorage snapshot after force-stop.
   await page.evaluate(value=>localStorage.setItem('sparkle-frames-v1',value),stale);
   await page.reload();
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 1600 × 1200');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 13.3″');
   await page.locator('#connection > summary').click();await page.locator('#forget').click();
-  await expect(page.locator('#frame-name')).toHaveText('Your frame');
+  await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
   await page.evaluate(value=>localStorage.setItem('sparkle-frames-v1',value),stale);
-  await page.reload();await expect(page.locator('#frame-name')).toHaveText('Your frame');
+  await page.reload();await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
   expect(await page.evaluate(()=>window.apiCalls)).toEqual([]);
 });

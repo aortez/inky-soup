@@ -122,7 +122,7 @@ test('a failed or cancelled download keeps the release available and can be retr
 
 test('install waits for an active display job and never submits a refresh', async ({page}) => {
   await bridge(page, {frame:true, job:true, installed:{downloadedSha256:digest}}); await page.goto('/');
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   await expect(page.locator('#activity-title')).toHaveText('Refreshing your frame…');
   await expect(page.locator('#reload-app')).toHaveText('Install');
   await expect(page.locator('#reload-app')).toBeDisabled();

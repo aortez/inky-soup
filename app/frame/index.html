@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f3eb">
-  <meta name="description" content="Choose a photo. Make it yours. Send it straight to your Sparkle Duck frame.">
+  <meta name="description" content="Preview photos, send them to your frame and set up a slideshow.">
   <link rel="manifest" href="/frame/manifest.webmanifest">
   <link rel="icon" href="/frame/icon.svg" type="image/svg+xml">
   <title>Sparkle Duck · Your frame</title>
@@ -13,8 +13,8 @@
 <body>
   <div class="app">
     <header class="app-header">
-      <a class="brand" href="/frame/" aria-label="Sparkle Duck home"><img src="/frame/icon.svg" alt="" width="38" height="38"><span>Sparkle Duck<small>A little room for your photos.</small></span></a>
-      <button id="install" class="quiet" hidden>Install app</button>
+      <button id="home" class="brand" type="button" aria-label="Sparkle Duck home"><img src="/frame/icon.svg" alt="" width="32" height="32">Sparkle Duck</button>
+      <button id="install" class="secondary" hidden>Install app</button>
     </header>
     <section id="app-update" class="app-update" hidden aria-label="App update">
       <div role="status"><strong>Update available</strong><p id="app-update-detail"></p></div>
@@ -22,43 +22,79 @@
     </section>
     <main>
       <details id="connection" class="connection" open>
-        <summary><span class="connection-light" aria-hidden="true"></span><span><strong id="frame-name">Your frame</strong><small id="frame-detail">Connect once. Keep it close.</small></span><span class="chevron" aria-hidden="true">⌄</span></summary>
+        <summary>
+          <span class="connection-light" aria-hidden="true"></span>
+          <span class="frame-identity"><small id="frame-detail"></small><strong id="frame-name">Connect a frame</strong></span>
+          <span class="frame-toggle"><span>Manage</span><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+        </summary>
         <div id="saved-frames" hidden>
-          <label for="frame-picker">Saved frames</label><select id="frame-picker"><option value="">Choose a frame</option></select>
+          <label id="saved-frame-label" hidden>Saved frames<select id="frame-picker"><option value="">Choose a frame</option></select></label>
           <button id="discover-frames" type="button">Find frames on WiFi</button>
           <div id="nearby-frames"></div>
+          <button id="add-frame" class="secondary" type="button" hidden>Add frame over Bluetooth</button>
         </div>
-        <form id="connect-form">
-          <label for="address">Frame address</label>
-          <div class="address-row"><input id="address" type="text" inputmode="url" value="inky-soup.local:8000" autocomplete="off" autocapitalize="none" spellcheck="false" required><button id="connect" type="submit">Connect</button></div>
-          <p id="connection-status" role="status">Keep your phone and frame on the same WiFi.</p>
-        </form>
-        <p id="frame-recovery" hidden>If WiFi changed, reboot the frame while it is offline, then choose Add frame over Bluetooth within five minutes. Keep this phone on the WiFi you want the frame to use.</p>
-        <div class="connection-actions"><button id="add-frame" type="button" hidden>Add frame over Bluetooth</button><a id="setup-link" href="/setup/?return=frame">Set up WiFi over Bluetooth</a><button id="forget" class="text-button" type="button" hidden>Forget frame</button></div>
-        <details class="help"><summary>Need a hand connecting?</summary><p>Allow the browser to access devices on your local network. On Android, Chrome also needs Nearby devices permission. Guest WiFi may prevent your phone and frame from finding each other.</p><p>Your frame may need a software update to connect here. You can still open its address directly to use the original interface.</p></details>
+        <details id="manual-address" class="help" open>
+          <summary>Enter frame address</summary>
+          <form id="connect-form">
+            <label for="address">Frame address</label>
+            <div class="address-row"><input id="address" type="text" inputmode="url" value="inky-soup.local:8000" autocomplete="off" autocapitalize="none" spellcheck="false" required><button id="connect" type="submit">Connect</button></div>
+          </form>
+        </details>
+        <p id="connection-status" role="status">Connect to the same WiFi as your frame.</p>
+        <div class="connection-actions"><a id="setup-link" href="/setup/?return=frame">Set up WiFi over Bluetooth</a><button id="forget" class="caution" type="button" hidden>Forget frame</button></div>
+        <details id="frame-recovery" class="help" hidden><summary>Changed WiFi networks?</summary><p>Join the new WiFi on your phone. Restart the frame while it’s offline, then tap <strong>Add frame over Bluetooth</strong> within five minutes.</p></details>
+        <details class="help browser-help"><summary>Trouble connecting?</summary><p>Allow the browser to access devices on your local network. On Android, Chrome also needs Nearby devices permission. Guest WiFi may prevent your phone and frame from finding each other.</p><p>Your frame may need a software update to connect here. You can still open its address directly to use the original interface.</p></details>
       </details>
-      <section id="editor-panel" aria-labelledby="editor-heading">
-        <div class="section-heading"><h1 id="editor-heading">Edit photo</h1><button id="pick-photo" class="secondary" disabled>Choose photo <span aria-hidden="true">＋</span></button></div>
+      <section id="editor-panel" aria-label="Photo editor">
         <input id="photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
-        <div id="preview-tabs" class="preview-tabs" role="group" aria-label="Photo preview" hidden><button id="preview-before" aria-pressed="false">Before dithering</button><button id="preview-display" aria-pressed="true">Display colors</button></div>
-        <div id="photo-stage" class="photo-stage">
-          <div id="preview-empty" class="empty-preview"><svg viewBox="0 0 180 120" aria-hidden="true"><rect x="9" y="9" width="162" height="102" rx="4"/><circle cx="120" cy="38" r="12"/><path d="M22 98 67 51 98 82 121 62 158 98"/></svg><h2>Something worth looking at.</h2><p>Choose a photo for your frame.<br>The color preview is made on your phone.</p></div>
-          <img id="preview" alt="Preview of the image that will be sent to your frame" hidden>
+        <div id="photo-stage" class="photo-stage" hidden>
+          <div class="section-heading photo-heading">
+            <h1 id="editor-heading" hidden>Edit photo</h1>
+            <svg id="preview-empty" viewBox="0 0 180 128" width="164" aria-hidden="true">
+              <g transform="rotate(10 96 60)"><rect x="47" y="14" width="108" height="86" rx="8" fill="#dae3d0" stroke="#a4b69b"/><rect x="55" y="22" width="92" height="64" rx="3" fill="#a5b99d"/></g>
+              <g transform="rotate(-7 78 73)">
+                <rect x="20" y="29" width="116" height="89" rx="8" fill="#fffdf7" stroke="#94a88e"/>
+                <rect x="28" y="37" width="100" height="68" rx="3" fill="#e4eadb"/>
+                <circle cx="102" cy="57" r="10" fill="#dba74e"/>
+                <path d="M28 92 61 58l31 32 16-17 20 20v9q0 3-3 3H31q-3 0-3-3Z" fill="#89a482"/>
+                <path d="m28 91 23-16 33 30H31q-3 0-3-3Z" fill="#416b53"/>
+              </g>
+              <path d="M28 6q1 11 11 12-10 1-11 12-1-11-11-12Q27 17 28 6m131 75q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9" fill="#cc9138"/>
+            </svg>
+            <button id="pick-photo" type="button" disabled>Select a photo</button>
+            <button id="pick-saved" class="secondary" type="button" hidden>Choose from frame</button>
+          </div>
+          <div id="preview-tabs" class="preview-tabs" role="group" aria-label="Photo preview" hidden><button id="preview-before" aria-pressed="false">Adjusted photo</button><button id="preview-display" aria-pressed="true">Frame preview</button></div>
+          <div class="photo-mat"><img id="preview" alt="Frame preview" hidden></div>
+          <div id="preview-caption" class="preview-caption" hidden><span id="draft-name"></span><span id="draft-status" role="status" hidden></span></div>
+          <p id="preview-status" class="status" role="status" aria-label="Photo preview"></p>
         </div>
-        <div class="preview-caption"><span id="draft-name">Your next favorite view</span><span id="dimensions"></span></div>
-        <p id="preview-status" class="status" role="status"></p>
+        <div id="send-panel" class="send-panel">
+          <div id="photo-actions" hidden>
+            <button id="send" class="primary" disabled>Save &amp; display</button>
+            <button id="save" class="secondary" disabled>Save only</button>
+          </div>
+          <p id="save-hint" class="status" hidden>Connect a frame to save or display this photo.</p>
+          <section id="activity" class="activity" hidden aria-live="polite" aria-atomic="true">
+            <div id="send-progress" class="refresh-progress" role="progressbar" aria-label="Photo transfer and display refresh" aria-valuemin="0" aria-valuemax="1" hidden><span aria-hidden="true"></span></div>
+            <strong id="activity-title"></strong><p id="activity-detail"></p>
+            <button id="save-copy" type="button" class="secondary" hidden>Save a copy</button>
+            <details id="job-details" hidden><summary>Refresh details</summary><p id="job-info"></p></details>
+            <button id="retry-status" class="secondary" hidden>Check again</button>
+          </section>
+        </div>
         <div id="editor" hidden>
           <section id="photo-tags" class="photo-tags" hidden aria-labelledby="photo-tags-heading">
-            <div class="tags-heading"><div><strong id="photo-tags-heading">Tags</strong><small>Saved on the frame right away.</small></div><button id="favorite" class="star" type="button" aria-pressed="false" aria-label="Favorite">☆</button></div>
+            <div class="tags-heading"><div><strong id="photo-tags-heading">Tags</strong><small>Tags save automatically</small></div><button id="favorite" class="star" type="button" aria-pressed="false" aria-label="Favorite">☆</button></div>
             <ul id="tag-list" class="tag-list"></ul>
             <form id="tag-form" class="tag-form"><input id="tag-input" type="text" list="tag-suggestions" aria-label="Tags to add" placeholder="Add tags, separated by commas" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"><button id="add-tag" class="secondary" type="submit">Add</button></form>
             <datalist id="tag-suggestions"></datalist>
             <p id="tag-status" class="status danger" role="status"></p>
           </section>
           <div class="adjustments">
-            <div class="adjustments-heading"><strong>Adjustments</strong><span id="draft-status" role="status" hidden>Unsaved changes</span></div>
+            <div class="adjustments-heading"><strong>Adjustments</strong></div>
             <label>Photo rotation<select id="photo_rotation_degrees"><option value="0">Original · 0°</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">270° clockwise</option></select></label>
-            <label>Composition<select id="fit"><option value="contain">Show whole photo</option><option value="cover">Fill the frame</option></select></label>
+            <label>Photo fit<select id="fit"><option value="contain">Show whole photo</option><option value="cover">Fill the frame</option></select></label>
             <label for="saturation">Color matching <output id="saturation-value">0.5</output><input id="saturation" type="range" min="0" max="1" step="0.1" value="0.5"></label>
             <label for="brightness">Brightness <output id="brightness-value">0</output><input id="brightness" type="range" min="-100" max="100" step="5" value="0"></label>
             <label for="contrast">Contrast <output id="contrast-value">0</output><input id="contrast" type="range" min="-100" max="100" step="5" value="0"></label>
@@ -67,24 +103,16 @@
             <label>Resize filter<select id="filter"><option value="bicubic">Bicubic</option><option value="lanczos">Lanczos</option><option value="mitchell">Mitchell</option><option value="bilinear">Bilinear</option><option value="nearest">Nearest neighbor</option></select></label>
             <label>Dithering<select id="dither"><option value="floyd-steinberg">Floyd–Steinberg</option><option value="atkinson">Atkinson</option><option value="ordered">Ordered</option></select></label>
           </div></details>
-        </div>
-        <div id="send-panel" class="send-panel">
-          <div id="photo-actions" hidden>
-            <button id="send" class="primary send" disabled><span id="send-label">Display this photo</span><span aria-hidden="true">↗</span></button>
-          </div>
-          <section id="activity" class="activity" hidden aria-live="polite" aria-atomic="true">
-            <div id="send-progress" class="refresh-progress" role="progressbar" aria-label="Photo transfer and display refresh" aria-valuemin="0" aria-valuemax="1" hidden><span aria-hidden="true"></span></div>
-            <strong id="activity-title"></strong><p id="activity-detail"></p>
-            <button id="save-copy" type="button" class="secondary" hidden>Save a copy</button>
-            <details id="job-details" hidden><summary>Refresh details</summary><p id="job-info"></p></details>
-            <button id="retry-status" class="text-button" hidden>Check again</button>
-          </section>
-          <div id="library-actions" class="library-actions" hidden><button id="save" class="secondary" disabled>Save to frame</button><button id="delete" class="text-button danger" hidden>Delete photo</button></div>
-          <p class="privacy">Processed on your phone. Sent directly to your frame.</p>
+          <button id="delete" class="caution" hidden>Delete from frame</button>
         </div>
       </section>
       <section id="gallery-panel" hidden aria-labelledby="gallery-heading">
-        <div class="section-heading"><div><p class="eyebrow">ON YOUR FRAME</p><h1 id="gallery-heading">Your photos.</h1></div><div class="gallery-actions"><button id="add-photos" class="secondary" disabled>Add photos</button><button id="refresh-gallery" class="quiet" disabled>Refresh</button></div></div>
+        <div class="section-heading"><h1 id="gallery-heading">Photos</h1><div class="gallery-actions">
+          <button id="add-photos" type="button" disabled>Upload photos</button>
+          <button id="refresh-gallery" class="secondary icon-button" aria-label="Refresh photos" title="Refresh photos" disabled>
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 7.5M20 4v6h-6"/></svg>
+          </button>
+        </div></div>
         <input id="import-photos" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden>
         <p id="gallery-status" class="status" role="status"></p>
         <section id="imports" class="imports" hidden aria-labelledby="import-heading"><strong id="import-heading">Adding photos</strong><p id="import-summary" role="status"></p><progress id="import-progress" max="1" value="0" aria-label="Photos saved"></progress><ul id="import-list"></ul><button id="retry-imports" class="secondary" hidden>Retry failed photos</button></section>
@@ -104,7 +132,7 @@
           <div class="slideshow-heading">
             <h2 id="slideshow-heading">Slideshow</h2>
             <strong id="slideshow-state" hidden></strong>
-            <button id="refresh-slideshow" type="button" class="quiet" aria-label="Refresh slideshow status" title="Refresh status" disabled>
+            <button id="refresh-slideshow" type="button" class="secondary icon-button" aria-label="Refresh slideshow status" title="Refresh status" disabled>
               <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 7.5M20 4v6h-6"/></svg>
             </button>
           </div>
@@ -119,7 +147,7 @@
           <p id="slideshow-message" class="status danger" role="alert"></p>
           <div id="slideshow-controls" class="slideshow-controls" hidden>
             <div class="slideshow-actions">
-              <button id="slideshow-gallery" type="button" hidden>Open gallery</button>
+              <button id="slideshow-gallery" class="secondary" type="button" hidden>Open gallery</button>
               <button id="slideshow-enabled" type="button" aria-describedby="slideshow-status" disabled>Start slideshow</button>
             </div>
             <div class="slideshow-frequency">
@@ -170,7 +198,7 @@
           <section id="test-activity" class="activity" hidden aria-live="polite" aria-atomic="true">
             <div id="test-send-progress" class="refresh-progress" role="progressbar" aria-label="Test card refresh" aria-valuemin="0" aria-valuemax="1" hidden><span aria-hidden="true"></span></div>
             <strong id="test-activity-title"></strong><p id="test-activity-detail"></p>
-            <button id="test-retry-status" class="text-button" hidden>Check refresh status</button>
+            <button id="test-retry-status" class="secondary" hidden>Check refresh status</button>
           </section>
         </details>
         <div id="app-card" class="settings-card" hidden>
@@ -186,9 +214,19 @@
         </div>
       </section>
     </main>
-    <nav class="bottom-nav" aria-label="App views"><button id="choose-tab" aria-current="page"><span aria-hidden="true">▧</span> Edit</button><button id="gallery-tab"><span aria-hidden="true">▦</span> On frame</button><button id="settings-tab"><span aria-hidden="true">⚙</span> Settings</button></nav>
+    <nav class="bottom-nav" aria-label="App views">
+      <button id="choose-tab" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 12-12a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20l-5 1Zm10-10 4 4"/></svg>Edit</button>
+      <button id="gallery-tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>On frame</button>
+      <button id="settings-tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h10m4 0h4"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg>Settings</button>
+    </nav>
   </div>
-  <dialog id="delete-dialog" aria-labelledby="delete-heading"><h2 id="delete-heading">Delete this photo?</h2><p id="delete-name"></p><p>This removes the photo and its saved versions from the frame. The image currently on the display stays until the next refresh.</p><div class="dialog-actions"><button id="cancel-delete" class="secondary">Keep photo</button><button id="confirm-delete" class="danger-button">Delete photo</button></div></dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-heading">
+    <h2 id="delete-heading">Delete from frame?</h2>
+    <img id="delete-preview" alt="Photo to delete" hidden>
+    <p id="delete-name"></p>
+    <p>This removes the photo and its saved versions from the frame. The display won’t change until the next refresh.</p>
+    <div class="dialog-actions"><button id="cancel-delete" class="secondary">Keep photo</button><button id="confirm-delete" class="danger-button">Delete photo</button></div>
+  </dialog>
   <dialog id="setup-dialog" aria-labelledby="setup-name">
     <h2 id="setup-name">Add a frame</h2>
     <p id="setup-status" role="status" aria-live="polite"></p>
@@ -205,14 +243,14 @@
       <button id="setup-submit" type="submit">Connect frame to WiFi</button>
     </form>
     <button id="setup-retry" type="button" hidden>Retry frame connection</button>
-    <details id="setup-help"><summary>Bluetooth or permission trouble?</summary>
+    <details id="setup-help" class="help"><summary>Bluetooth or permission trouble?</summary>
       <p>Turn on Bluetooth and allow Nearby devices for this app. Android 11 and earlier also need Location permission and Location turned on for discovery. Return here and scan again.</p>
-      <button id="setup-radio" type="button">Bluetooth settings</button>
-      <button id="setup-permissions" type="button">App permissions</button>
-      <button id="setup-location" type="button">Location settings</button>
+      <button id="setup-radio" class="secondary" type="button">Bluetooth settings</button>
+      <button id="setup-permissions" class="secondary" type="button">App permissions</button>
+      <button id="setup-location" class="secondary" type="button">Location settings</button>
     </details>
     <div class="dialog-actions">
-      <button id="setup-cancel" type="button">Cancel setup</button>
+      <button id="setup-cancel" class="secondary" type="button">Cancel setup</button>
       <button id="setup-done" type="button" hidden>Open editor</button>
     </div>
   </dialog>

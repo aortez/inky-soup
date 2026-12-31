@@ -1,8 +1,9 @@
 import {androidApp} from '../core/platform.js';
 import {elements as el} from '../core/dom.js';
 import {state} from '../core/state.js';
+import {frameSize} from '../core/preview-profile.js';
 import {allowed} from '../core/operations.js';
-import {settingIds} from '../core/settings.js';
+import {photoCaption, settingIds} from '../core/settings.js';
 import {FAVORITE, photoTags, knownTags} from '../core/tags.js';
 import {canShowTags, slideshowSupported, describeSlideshow} from '../core/slideshow.js';
 import {getPhoto} from '../services/frame-client.js';
@@ -45,7 +46,20 @@ function updateControls() {
   el['app-update-detail'].textContent = detail;
 }
 
+function renderConnection() {
+  const {frame, connected, connection} = state;
+  el.connection.classList.toggle('connected', connected);
+  el['frame-name'].textContent = frame ? frame.name || new URL(frame.base).hostname : 'Connect a frame';
+  let detail = '';
+  if (connected) detail = `Connected frame · ${frameSize(state.config.model)}`;
+  else if (connection === 'connect' || connection === 'reconnect') detail = 'Connecting…';
+  else if (!navigator.onLine) detail = 'Offline';
+  else if (frame) detail = 'Not connected';
+  el['frame-detail'].textContent = detail;
+}
+
 export function controls() {
+  renderConnection();
   if (androidApp) updateControls();
   else {
     el['app-update'].hidden = !state.updateWorker;
@@ -67,6 +81,7 @@ export function controls() {
   el.connect.disabled = !state.session || !can(androidApp ? androidConnect : 'connect');
   el.address.disabled = !can('connect');
   el.forget.disabled = !can('forget');
+  el['photo-stage'].hidden = !state.config && !state.draft;
   el['pick-photo'].disabled = !can('choose') || !state.config;
   el['refresh-gallery'].disabled = !can('refresh') || !state.connected;
   for (const button of el.gallery.querySelectorAll('.gallery-photo')) {
@@ -83,6 +98,7 @@ export function controls() {
   el['test-orientation'].disabled = !can('test-card') || el['orientation-test'].hidden;
   el.send.disabled = !can('store') || !state.prepared || !state.connected;
   el.save.disabled = el.send.disabled;
+  el['draft-status'].textContent = existing ? 'Unsaved changes' : 'Not saved to frame';
   el['draft-status'].hidden = !state.draft || Boolean(existing && state.draft.sourceComplete !== false && state.draft.sourceSettings
     && settingIds.every(id => state.draft[id] === state.draft.sourceSettings[id]));
   el['save-copy'].disabled = el.save.disabled || !existing;
@@ -93,8 +109,8 @@ export function controls() {
   el['retry-imports'].disabled = !can('import') || !state.connected;
   el.orientation.disabled = !can('orientation') || !state.connected || !state.config?.orientation_supported;
   el['save-orientation'].disabled = el.orientation.disabled || !orientationChanged;
-  el['send-label'].textContent = state.job ? 'Refreshing…' : state.busy && state.view === 'editor' ? 'Working…' : 'Display this photo';
-  el['send-panel'].setAttribute('aria-busy', String((state.busy || Boolean(state.job)) && state.view === 'editor'));
+  el['save-hint'].hidden = !state.draft || state.connected || state.connecting || Boolean(state.job);
+  el['photo-actions'].setAttribute('aria-busy', String(state.operation === 'store' || Boolean(state.job)));
   el['setup-link'].hidden = androidApp || !can('setup');
   el['add-frame'].hidden = !androidApp;
   el['add-frame'].disabled = !state.session || !can(androidConnect);
@@ -135,7 +151,7 @@ function showGalleryTags(item, image, supported) {
 function tagChip(tag) {
   const item = document.createElement('li');
   const button = document.createElement('button');
-  button.type = 'button'; button.dataset.tag = tag;
+  button.type = 'button'; button.className = 'secondary'; button.dataset.tag = tag;
   button.setAttribute('aria-label', `Remove tag ${tag}`);
   const mark = document.createElement('span'); mark.textContent = '×'; mark.setAttribute('aria-hidden', 'true');
   button.append(tag, mark); item.append(button);
@@ -151,7 +167,11 @@ export function renderTags() {
   el['gallery-filter-label'].hidden = !filters.length;
   replaceList(el['gallery-filter'], filters.join(','), () => [new Option('All photos', ''), ...filters.map(tag => new Option(tag, tag))]);
   el['gallery-filter'].value = state.galleryTag;
-  if (state.images.length) {
+  el['pick-saved'].hidden = Boolean(state.draft) || !state.connected || !state.images.length;
+  if (!state.images.length) {
+    el['gallery-empty'].hidden = false;
+    el['gallery-empty'].textContent = state.connected ? 'No photos on this frame yet.' : 'Connect a frame to see its photos.';
+  } else {
     const shown = !supported || state.images.some(image => !state.galleryTag || photoTags(image)?.includes(state.galleryTag));
     el['gallery-empty'].hidden = shown;
     if (!shown) el['gallery-empty'].textContent = `No photo has the tag “${state.galleryTag}”.`;
@@ -244,7 +264,7 @@ export function renderSlideshow(values = false) {
     : current.error || (summary ? summary.detail : 'Update your frame software to use the slideshow and tags.');
   el['slideshow-next'].hidden = !summary?.next;
   el['slideshow-time'].textContent = summary?.next || '';
-  el['slideshow-filename'].textContent = summary?.next ? status.next_filename : '';
+  el['slideshow-filename'].textContent = summary?.next ? photoCaption(status.next_filename) : '';
   renderNextPhoto(summary?.next ? status.next_filename : null);
   el['refresh-slideshow'].disabled = !state.connected || state.busy || state.connecting;
   el['slideshow-controls'].hidden = !supported;
@@ -261,7 +281,7 @@ export function renderSlideshow(values = false) {
     : state.operation === 'stop-slideshow' ? 'Stopping…'
     : state.operation === 'slideshow' ? 'Saving…'
     : running ? 'Stop slideshow' : 'Start slideshow';
-  action.classList.toggle('stop', running);
+  action.classList.toggle('secondary', running);
   action.disabled = !available || !allowed(state, running ? 'stop-slideshow' : 'slideshow');
   const locked = !available || !allowed(state, 'slideshow');
   for (const input of el['slideshow-controls'].querySelectorAll('input, select, button[type=submit]')) input.disabled = locked;
@@ -270,6 +290,7 @@ export function renderSlideshow(values = false) {
 }
 
 export function showView(view) {
+  window.scrollTo(0, 0);
   state.view = view;
   el['editor-panel'].hidden = view !== 'editor';
   el['gallery-panel'].hidden = view !== 'gallery';
@@ -289,29 +310,29 @@ export async function renderGallery(select) {
   state.galleryUrls.clear();
   renderNextPhoto(null);
   el.gallery.replaceChildren();
-  el['gallery-empty'].hidden = Boolean(state.images.length);
-  el['gallery-empty'].textContent = 'Your first photo belongs here. Choose one in Edit.';
   renderTags();
   // Load thumbnails in small batches so a large library does not overwhelm a Pi Zero.
   const entries = state.images.slice().reverse();
   for (let start = 0; start < entries.length; start += 4) {
     if (state.frame?.base !== base || state.galleryGeneration !== generation) return;
-    await Promise.all(entries.slice(start, start + 4).map(async image => {
+    await Promise.all(entries.slice(start, start + 4).map(async (image, index) => {
       // The star sits beside the photo's button, since buttons can't nest.
       const item = document.createElement('div'); item.className = 'gallery-item'; item.dataset.filename = image.filename;
       const button = document.createElement('button'); button.className = 'gallery-photo';
       const picture = document.createElement('img');
       picture.alt = ''; picture.loading = 'lazy';
-      const label = document.createElement('span'); label.textContent = image.filename;
+      const caption = photoCaption(image.filename);
+      const name = caption || `Photo ${start + index + 1}`;
+      const label = document.createElement('span'); label.textContent = name;
       button.disabled = !allowed(state, 'open') || !state.connected;
-      button.setAttribute('aria-label', image.filename);
+      button.setAttribute('aria-label', name);
       button.append(picture, label); button.addEventListener('click', () => select(image, base));
       if (image.needs_processing) {
         const pending = document.createElement('small'); pending.textContent = 'Needs processing';
         button.append(pending);
       }
       const star = document.createElement('button'); star.className = 'star'; star.type = 'button';
-      star.setAttribute('aria-label', `Favorite ${image.filename}`);
+      star.setAttribute('aria-label', `Favorite ${name}`);
       item.append(button, star); showGalleryTags(item, image, canShowTags(state.slideshow));
       el.gallery.append(item);
       try {
@@ -319,7 +340,8 @@ export async function renderGallery(select) {
         const blob = await getPhoto(base, image.filename, true);
         if (state.frame?.base !== base || state.galleryGeneration !== generation || !button.isConnected) return;
         const url = URL.createObjectURL(blob); state.galleryUrls.set(image.filename, url); picture.src = url;
-        if (el['slideshow-filename'].textContent === image.filename) renderNextPhoto(image.filename);
+        if (!caption) label.hidden = true;
+        if (!el['slideshow-next'].hidden && state.slideshow?.status?.next_filename === image.filename) renderNextPhoto(image.filename);
       } catch { picture.alt = 'Preview unavailable'; }
     }));
   }
@@ -327,7 +349,7 @@ export async function renderGallery(select) {
 
 export function renderPreview() {
   el.preview.src = state.previewMode === 'before' ? state.beforeUrl : state.previewUrl;
-  el.preview.alt = state.previewMode === 'before' ? 'Adjusted photo before dithering' : 'Preview of the display colors';
+  el.preview.alt = state.previewMode === 'before' ? 'Adjusted photo' : 'Preview of the photo in frame colors';
   el['preview-before'].setAttribute('aria-pressed', String(state.previewMode === 'before'));
   el['preview-display'].setAttribute('aria-pressed', String(state.previewMode === 'display'));
 }
@@ -341,9 +363,9 @@ export function renderImports() {
   el['import-progress'].max = state.imports.length || 1;
   el['import-progress'].value = completed + failed;
   el['retry-imports'].hidden = !failed || state.importing;
-  el['import-list'].replaceChildren(...state.imports.map(item => {
+  el['import-list'].replaceChildren(...state.imports.map((item, index) => {
     const row = document.createElement('li');
-    const name = document.createElement('span'); name.textContent = item.draft.name;
+    const name = document.createElement('span'); name.textContent = photoCaption(item.draft.name) || `Photo ${index + 1}`;
     const status = document.createElement('small'); status.textContent = item.error || item.status;
     row.dataset.error = String(Boolean(item.error)); row.append(name, status); return row;
   }));

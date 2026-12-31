@@ -39,6 +39,6 @@ export async function locateFrame(frame, bridge, signal, identify = identifyFram
   } catch { signal?.throwIfAborted(); }
   const candidates = await discoverFrames(bridge, signal, identify);
   const match = candidates.find(candidate => candidate.id === frame.id);
-  if (!match) throw new Error('Your saved frame is unavailable. Check power, WiFi, and local-network permission in Android Settings, then Retry. If WiFi changed, use Bluetooth setup. Networks that block discovery may require its new address.');
+  if (!match) throw new Error('Your saved frame is unavailable. Check power, WiFi and local network access in Android Settings.');
   return match;
 }

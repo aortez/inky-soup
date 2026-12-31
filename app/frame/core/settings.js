@@ -1,5 +1,11 @@
 export const settingIds = ['fit', 'photo_rotation_degrees', 'saturation', 'brightness', 'contrast', 'filter', 'dither'];
 
+// The app assigns random filenames on upload. Display only meaningful names.
+export function photoCaption(filename) {
+  const generated = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp|gif)$/i;
+  return generated.test(filename) ? '' : filename;
+}
+
 export function imageSettings(source = {}) {
   const choice = (value, choices, fallback) => choices.includes(value) ? value : fallback;
   const number = (value, min, max, fallback) => Number.isFinite(value) && value >= min && value <= max ? value : fallback;

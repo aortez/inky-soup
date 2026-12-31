@@ -42,7 +42,7 @@ test('mobile editor uses exact panel pixels, keeps its draft, and sends to the f
   expect(await page.locator('#preview').evaluate(img=>[img.naturalWidth,img.naturalHeight])).toEqual([1600,1200]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.reload();await expect(page.locator('#send')).toBeEnabled({timeout:30000});
-  await page.locator('#send').click();await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  await page.locator('#send').click();await expect(page.locator('#activity-title')).toHaveText('Photo displayed.');
   expect(requests.filter(r=>r.path==='/flash')).toHaveLength(1);
   for (const path of ['/upload','/api/upload-cache','/api/upload-thumb','/api/upload-dithered']) expect(requests.some(r=>r.path===path)).toBe(true);
   // Editing the same saved draft must reuse its original instead of duplicating the gallery.
@@ -270,7 +270,7 @@ test('saved adjustments survive reopening, saving, and draft recovery without a 
   await expect(page.locator('#brightness')).toHaveValue('25'); await expect(page.locator('#dither')).toHaveValue('atkinson');
 });
 
-test('refresh progress stays directly below Display this photo and finishes only on reported completion', async ({page}) => {
+test('refresh progress stays directly below Save & display and finishes only on reported completion', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   const frame = await libraryFrame(page,{pending:true}); await openSaved(page); await page.locator('#send').click();
   await expect(page.locator('#activity-title')).toHaveText('Refreshing your frame…');
@@ -280,7 +280,7 @@ test('refresh progress stays directly below Display this photo and finishes only
   const button = await page.locator('#send').boundingBox(); const progress = await page.locator('#send-progress').boundingBox();
   expect(progress.y).toBeGreaterThan(button.y+button.height); expect(progress.y-button.y-button.height).toBeLessThan(50);
   await page.locator('#job-details summary').click(); await expect(page.locator('#job-info')).toContainText('Job 1 · Flashing');
-  frame.complete(); await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  frame.complete(); await expect(page.locator('#activity-title')).toHaveText('Photo displayed.');
   await expect(page.locator('#send-progress')).toHaveAttribute('aria-valuenow','1');
   expect(frame.requests.filter(r=>r.path==='/flash')).toHaveLength(1);
 });

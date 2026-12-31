@@ -31,7 +31,6 @@ export async function changeOrientation() {
     state.config = validateConfig(result.display);
     await rememberFrame({...state.frame, config:state.config});
     syncOrientation();
-    el['frame-detail'].textContent = `Connected · ${state.config.width} × ${state.config.height}`;
     if (state.draft) await prepare();
     await refreshGallery();
     el['orientation-status'].textContent = 'Orientation saved.';

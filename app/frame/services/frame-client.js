@@ -160,7 +160,7 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
   const metadata = {filename, session_id: session, filter: settings.filter, fit_mode: settings.fit,
     rotation_revision: prepared.rotation_revision ?? 0,
     saturation: settings.saturation, brightness: settings.brightness, contrast: settings.contrast, dither_algorithm: settings.dither};
-  onProgress('Saving your photo…');
+  onProgress('Saving to frame…');
   return withPhotoWrite(base, filename, session, async checkLock => {
     let revision = existing ? settings.photo_rotation_revision : 0;
     if (!prepared.photo_rotation_supported && (settings.photo_rotation_degrees || revision)) {
@@ -226,13 +226,12 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
       await onStored({base, filename, sourceVersion, sourceSettings, sourceComplete:false,
         pendingCache:{id:cacheId, settings:savedSettings}});
     }
-    for (const [path, blob, label] of [
-      ['/api/upload-cache', prepared.cache, 'Saving the preview…'],
-      ['/api/upload-thumb', prepared.thumb, 'Saving the thumbnail…'],
-      ['/api/upload-dithered', prepared.dithered, 'Sending the display image…'],
+    for (const [path, blob] of [
+      ['/api/upload-cache', prepared.cache],
+      ['/api/upload-thumb', prepared.thumb],
+      ['/api/upload-dithered', prepared.dithered],
     ]) {
       await checkLock();
-      onProgress(label);
       const body = form(metadata); body.append('file', blob, `${filename}.png`);
       if (path === '/api/upload-cache' && cacheId) body.append('cache_operation_id', cacheId);
       await request(base, path, {method: 'POST', body});
@@ -244,7 +243,7 @@ export async function savePhoto({base, draft, prepared, session, onProgress = ()
     await onStored({base, filename, sourceComplete:true});
     if (!display) return {filename, base};
     await checkLock();
-    onProgress('Starting the display refresh…');
+    onProgress('Starting refresh…');
     const body = form({'submission.filename': filename, 'submission.image_file_path': `images/dithered/${filename}.png`,
       'submission.rotation_revision': prepared.rotation_revision ?? 0,
       'submission.photo_rotation_revision': metadata.photo_rotation_revision ?? 0,

@@ -10,6 +10,10 @@ for (const [model, width, height] of [['impression-5.7', 600, 448], ['impression
       await page.goto('/');
       await expect(page.locator('#pick-photo')).toBeEnabled();
       await expect(page.locator('#connection')).toBeVisible();
+      await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
+      await expect(page.locator('#discover-frames')).toBeVisible();
+      await expect(page.locator('#frame-picker')).toBeHidden();
+      await expect(page.locator('#address')).toBeHidden();
       await expect(page.locator('#setup-link')).toBeHidden();
       await page.locator('#settings-tab').click();
       await page.locator('#preview-model').selectOption(model);
@@ -25,6 +29,8 @@ for (const [model, width, height] of [['impression-5.7', 600, 448], ['impression
       });
       await page.locator('#photo').setInputFiles({name: 'colors.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')});
       await expect(page.locator('#preview-status')).toContainText('Ready.', {timeout: 30000});
+      await expect(page.locator('#save-hint')).toBeVisible();
+      await expect(page.locator('#send')).toBeDisabled();
       const expected = portrait ? [height, width] : [width, height];
       expect(await page.locator('#preview').evaluate(img => [img.naturalWidth, img.naturalHeight])).toEqual(expected);
       const colors = await page.locator('#preview').evaluate(img => {

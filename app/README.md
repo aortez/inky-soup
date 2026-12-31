@@ -58,12 +58,14 @@ selected tag. **All photos** includes the whole gallery and remembers the
 selected tags. The card shows how many photos are ready, what's next and
 when, or why the slideshow is paused.
 
+Use **Select a photo** to preview a single photo in **Edit**. Use **Upload photos**
+in **On frame** to add photos directly to the frame without changing its display.
 Open a photo from **On frame** to adjust it in **Edit**. The current draft
 stays on this device across restarts. Browsing, adjusting a photo and returning
 to the draft all leave the slideshow running.
 
-**Save to frame** saves the adjustments without changing the display.
-**Display this photo** saves them and starts a refresh. If someone changed
+**Save only** saves the photo and adjustments on the frame without changing the display.
+**Save & display** saves them and starts a refresh. If someone changed
 the adjustments, replaced the photo or removed it, **Save a copy**
 keeps your version as a separate photo. Reopen the photo from **On frame**
 to use the latest saved version instead.
@@ -114,6 +116,12 @@ mismatch. Public builds are signed by the release workflow; see
 [Android releases and in-app updates](../docs/android-release.md).
 
 ## Source layout
+
+`frame/buttons.css` defines the action buttons for the Android app, web app
+and Bluetooth setup page. A plain button is primary. Use `secondary` for
+alternate actions, `caution` for removal actions and `danger-button` for a
+destructive confirmation. Set the native `disabled` property to disable a
+button. The stylesheet handles disabled, pressed and keyboard focus states.
 
 `frame/main.js` starts the app and wires its events to modules in `frame/ui/`:
 

@@ -1,0 +1,61 @@
+/* Shared by the frame app and the standalone setup page. */
+:root {
+  --green: #244d3b;
+  --danger: #913c2a;
+}
+
+button, .primary-link {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--green);
+  color: white;
+}
+
+button.secondary {
+  background: #c4e7d3;
+  border-color: #568369;
+  color: #174832;
+}
+
+/* Use the softer red for removal actions and solid red for a final confirmation. */
+button.caution {
+  background: #fae5de;
+  border-color: #af7263;
+  color: var(--danger);
+}
+
+button.danger-button {
+  background: var(--danger);
+}
+
+button:disabled {
+  cursor: default;
+  background: #e2e4e5;
+  border-color: #c5c9cb;
+  color: #5c6266;
+  opacity: 1;
+}
+
+button:enabled:active, .primary-link:active {
+  filter: brightness(.85);
+}
+
+button:focus-visible, .primary-link:focus-visible {
+  outline: 3px solid #996c18;
+  outline-offset: 3px;
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+}

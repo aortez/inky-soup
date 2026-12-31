@@ -3,6 +3,12 @@ const profiles = {
   'impression-13.3-2025': {width: 1600, height: 1200, thumb_width: 160, thumb_height: 120},
 };
 
+export function frameSize(model) {
+  if (model === 'impression-5.7') return '5.7″';
+  if (model === 'impression-13.3-2025') return '13.3″';
+  return '';
+}
+
 export function previewConfig(model = 'impression-5.7', portrait = false) {
   const size = profiles[model];
   if (!size) throw new Error('Choose a supported display.');

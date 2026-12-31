@@ -1,6 +1,7 @@
 import {elements as el} from '../core/dom.js';
 import {state, rememberJob} from '../core/state.js';
 import {begin, end} from '../core/operations.js';
+import {photoCaption} from '../core/settings.js';
 import {savePhoto, deletePhoto, PhotoConflictError} from '../services/frame-client.js';
 import {localCopy} from '../core/frame-registry.js';
 import {saveDraft} from '../services/drafts.js';
@@ -30,18 +31,18 @@ export async function storeCurrentPhoto(display, {copy = false} = {}) {
         if (copy && !copyCreated) {
           copyCreated = true;
           state.draft.name = filename;
-          el['draft-name'].textContent = filename;
+          el['draft-name'].textContent = photoCaption(filename);
         }
         // The frame may already have committed the original or its settings.
         // Keep the in-memory receipt and finish the transfer even if storage is full.
         await saveDraft(state.draft).catch(() => {});
       },
       onProgress: message => {
-        activity(message, 'Your photo stays on your local network.', false, 'busy');
+        activity(message, '', false, 'busy');
         if (!revealed) {el['send-panel'].scrollIntoView({block: 'nearest'}); revealed = true;}
       }});
     if (display) {rememberJob({...result, deviceId:state.frame?.id, instanceId:state.frame?.instance_id}); pollJob();}
-    else {activity(copy ? 'Copy saved.' : 'Photo saved.', 'Your photo and adjustments are on the frame. The display has not changed.', false, 'complete'); refreshGallery().catch(() => {});}
+    else {activity(copy ? 'Copy saved.' : 'Photo saved.', 'The display hasn’t changed.', false, 'complete'); refreshGallery().catch(() => {});}
   } catch (error) {
     if (error instanceof PhotoConflictError) showConflict(error);
     else {
@@ -61,10 +62,13 @@ export async function deleteCurrentPhoto() {
     const deleted = await deletePhoto(state.frame.base, state.draft, state.session);
     state.draft = localCopy(state.draft);
     await saveDraft(state.draft).catch(() => {});
-    activity('Photo deleted from the frame.', deleted.warnings?.length ? 'The original was deleted, but some saved versions could not be removed.' : 'A copy remains in your phone’s draft. The display has not changed.');
+    activity('Photo deleted from the frame.', deleted.warnings?.length ? 'The original was deleted, but some saved versions could not be removed.' : 'You can still edit this photo here.');
     await refreshGallery();
   } catch (error) {
     if (error instanceof PhotoConflictError) showConflict(error);
     else activity('Could not delete photo', error.message, true);
-  } finally {end(state, 'delete'); controls();}
+  } finally {
+    end(state, 'delete'); controls();
+    if (state.view === 'editor') el['send-panel'].scrollIntoView({block:'nearest'});
+  }
 }

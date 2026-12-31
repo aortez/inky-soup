@@ -72,6 +72,7 @@ async function tagFrame(page, options = {}) {
         if (await hold() === 'fail') return fail('Old gallery failed');
       }
     } else if (path === '/upload') {
+      if (frame.holdUpload) await frame.holdUpload();
       const filename = /filename="([^"]+)"/.exec(request.postData())[1];
       images.push({filename,thumb_ready:true,tags:[]});
       result = {success:true,filename};
@@ -111,6 +112,7 @@ async function tagFrame(page, options = {}) {
   };
   await page.route(native ? '**/__frame__/**' : `${base}/**`, handle);
   await page.goto(native ? '/' : '/frame/'); source = (await fixturePhoto(page)).buffer;
+  if (native) await page.locator('#manual-address summary').click();
   await page.locator('#address').fill(base); await page.locator('#connect').click();
   await expect(page.locator('#frame-detail')).toContainText('Connected');
   frame.requests = requests;
@@ -136,6 +138,84 @@ async function screenshot(page, name) {
 
 const chips = page => page.locator('#tag-list button').evaluateAll(buttons => buttons.map(button => button.dataset.tag));
 const star = (page, filename) => page.getByRole('button', {name:`Favorite ${filename}`, exact:true});
+
+test('the editor starts with a photo picker and keeps saving separate from displaying', async ({page}) => {
+  await page.setViewportSize({width:390, height:844});
+  const frame = await tagFrame(page, {images:[]});
+  await expect(page.locator('#connection > summary')).toContainText('Connected frame · 5.7″');
+  await expect(page.locator('#editor-heading')).toBeHidden();
+  await expect(page.locator('#photo-actions')).toBeHidden();
+  await expect(page.locator('#pick-saved')).toBeHidden();
+  await expect(page.locator('#preview-caption')).toBeHidden();
+  const picker = page.getByRole('button', {name:'Select a photo', exact:true});
+  await expect(picker).toBeInViewport({ratio:1});
+  await expect(page.locator('#preview-empty')).toBeVisible();
+  await page.locator('#gallery-tab').click();
+  await expect(page.locator('#gallery-empty')).toHaveText('No photos on this frame yet.');
+  await expect(page.getByRole('button', {name:'Upload photos'})).toBeEnabled();
+  await page.locator('#home').click();
+  const selection = page.waitForEvent('filechooser');
+  await picker.click();
+  await (await selection).setFiles(await fixturePhoto(page));
+  await expect(page.getByRole('button', {name:'Change photo'})).toBeVisible();
+  await expect(page.locator('#editor-heading')).toBeVisible();
+  await expect(page.locator('#preview-empty')).toBeHidden();
+  await expect(page.locator('#draft-status')).toHaveText('Not saved to frame');
+  await expect(page.locator('#preview-display')).toHaveText('Frame preview');
+  const save = page.getByRole('button', {name:'Save only'});
+  await expect(save).toBeEnabled();
+  await expect(save).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button', {name:'Save & display'})).toBeInViewport({ratio:1});
+  expect(frame.calls('/upload')).toHaveLength(0);
+  let release;
+  frame.holdUpload = () => new Promise(resolve => {release = resolve;});
+  await save.click();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  await expect(page.locator('#activity-title')).toHaveText('Saving to frame…');
+  await expect(page.locator('#activity-detail')).toBeEmpty();
+  await expect(page.locator('#send-progress')).toBeInViewport();
+  release();
+  await expect(page.locator('#activity-title')).toHaveText('Photo saved.');
+  await expect(page.locator('#activity-detail')).toHaveText('The display hasn’t changed.');
+  await expect(page.locator('#draft-status')).toBeHidden();
+  expect(frame.calls('/upload')).toHaveLength(1);
+  expect(frame.calls('/flash')).toHaveLength(0);
+});
+
+test('a gallery photo opens at the preview, including on narrow phones', async ({page}) => {
+  await page.setViewportSize({width:320, height:640});
+  await tagFrame(page);
+  await page.getByRole('button', {name:'Choose from frame'}).click();
+  await page.getByRole('button', {name:'saved.png',exact:true}).click();
+  await expect(page.locator('#send')).toBeEnabled();
+  await expect(page.locator('#pick-saved')).toBeHidden();
+  await expect(page.locator('#draft-status')).toBeHidden();
+  await expect(page.locator('#preview')).toBeInViewport({ratio:1});
+  expect(await page.locator('#save').evaluate(button => button.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(await page.locator('.bottom-nav').evaluate(nav => nav.getBoundingClientRect().top));
+});
+
+test('generated filenames stay out of captions while thumbnails and favorite controls keep their identity', async ({page}) => {
+  const filename = '1587b580-5d04-4358-8287-2f39892144cd.png';
+  const images = [{filename, thumb_ready:true, tags:['favorite']}, {filename:'Garden.jpg', thumb_ready:true, tags:[]}];
+  const frame = await tagFrame(page, {images});
+  await page.locator('#pick-saved').click();
+  const photo = page.getByRole('button', {name:'Photo 2', exact:true});
+  await expect(photo.locator('img')).toHaveAttribute('src', /^blob:/);
+  const source = await photo.locator('img').getAttribute('src');
+  await expect(photo.locator('span')).toBeHidden();
+  await expect(page.getByRole('button', {name:'Garden.jpg', exact:true})).toBeVisible();
+  await expect(star(page, 'Photo 2')).toHaveAttribute('aria-pressed', 'true');
+  frame.settings.rotation_enabled = true;
+  await page.locator('#settings-tab').click();
+  await expect(page.locator('#slideshow-thumb')).toBeVisible();
+  await expect(page.locator('#slideshow-thumb')).toHaveAttribute('src', source);
+  await expect(page.locator('#slideshow-filename')).toBeEmpty();
+  await page.locator('#gallery-tab').click();
+  await star(page, 'Photo 2').click();
+  await expect(star(page, 'Photo 2')).toHaveAttribute('aria-pressed', 'false');
+  expect(frame.calls('/api/settings/tags')[0].filename).toBe(filename);
+});
 
 test('the editor adds, removes and stars tags, and the gallery stars photos and filters them by tag', async ({page}) => {
   await page.setViewportSize({width:390, height:844});
@@ -410,9 +490,11 @@ test('Save a copy preserves both versions after a conflicting display request', 
   expect(frame.images).toHaveLength(3);
   const copy = frame.images[2].filename;
   expect(frame.calls('/api/lock-image').at(-1).filename).toBe(copy);
-  await expect(page.locator('#draft-name')).toHaveText(copy);
+  await expect(page.locator('#draft-name')).toBeEmpty();
   await page.locator('#delete').click();
-  await expect(page.locator('#delete-name')).toHaveText(copy);
+  await expect(page.locator('#delete-name')).toBeEmpty();
+  await expect(page.locator('#delete-preview')).toBeVisible();
+  await expect(page.locator('#delete-preview')).toHaveJSProperty('naturalWidth', config.width);
   await page.locator('#cancel-delete').click();
   expect(frame.calls('/api/upload-dithered')).toHaveLength(1);
   expect(frame.calls('/flash')).toHaveLength(0);
@@ -738,7 +820,7 @@ test('persistent local storage failures cannot interrupt a frame save or display
     };
   });
   await page.locator('#brightness').fill('25'); await page.locator('#brightness').dispatchEvent('change');
-  await expect(page.locator('#activity-title')).toHaveText('Draft is open');
+  await expect(page.locator('#activity-title')).toHaveText('Couldn’t save this draft');
   expect(frame.calls('/api/lock-image')).toHaveLength(0);
   await expect(page.locator('#save')).toBeEnabled();
   await expect(page.locator('#brightness')).toHaveValue('25');
@@ -749,7 +831,7 @@ test('persistent local storage failures cannot interrupt a frame save or display
   frame.images[1].brightness = 25;
   frame.jobStatus = 'Completed';
   await page.locator('#send').click();
-  await expect(page.locator('#activity-title')).toHaveText('Your new view is ready.');
+  await expect(page.locator('#activity-title')).toHaveText('Photo displayed.');
   expect(frame.calls('/api/upload-dithered')).toHaveLength(2);
   expect(frame.calls('/flash')).toHaveLength(1);
   expect(frame.locked).toBe(false);

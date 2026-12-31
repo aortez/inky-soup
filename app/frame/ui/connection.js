@@ -1,6 +1,6 @@
 import {androidApp} from '../core/platform.js';
 import {draftForFrame, jobForFrame} from '../core/frame-registry.js';
-import {savedPreviewConfig} from '../core/preview-profile.js';
+import {frameSize, savedPreviewConfig} from '../core/preview-profile.js';
 import {elements as el} from '../core/dom.js';
 import {state, rememberFrame, rememberJob, savedJob, forgetSavedJob, registry} from '../core/state.js';
 import {allowed, begin, end} from '../core/operations.js';
@@ -27,9 +27,13 @@ export function renderFrames() {
   el['saved-frames'].hidden = false;
   el['frame-picker'].replaceChildren(new Option('Choose a frame', ''));
   try {
-    for (const frame of registry.list().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
-      const model = frame.config?.model === 'impression-5.7' ? '5.7″' : frame.config?.model === 'impression-13.3-2025' ? '13.3″' : 'Frame';
-      el['frame-picker'].add(new Option(`${frame.name} · ${model} · ${frame.id.slice(-6)}`, frame.id));
+    const frames = registry.list().sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    el['saved-frame-label'].hidden = !frames.length;
+    for (const frame of frames) {
+      const model = frameSize(frame.config?.model);
+      const duplicate = frames.some(other => other !== frame && other.name === frame.name && frameSize(other.config?.model) === model);
+      const label = [frame.name, model, duplicate && frame.id.slice(-6)].filter(Boolean).join(' · ');
+      el['frame-picker'].add(new Option(label, frame.id));
     }
     el['frame-picker'].value = state.frame?.id || '';
     if (registry.notice) el['connection-status'].textContent = registry.notice;
@@ -42,10 +46,9 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
   // Invalidate in-flight poll results before moving the selected native transport.
   clearTimeout(state.pollTimer);
   if (state.job) rememberJob({...state.job});
-  begin(state, operation); controls();
+  begin(state, operation);
   state.connected = false; resetSlideshow(); controls();
-  el['frame-detail'].textContent = 'Connecting…';
-  el['connection-status'].textContent = 'Finding your frame… Allow local-network access if prompted.';
+  el['connection-status'].textContent = 'Allow local network access if prompted.';
   try {
     let base = normalizeAddress(setupBase || el.address.value);
     let identity;
@@ -60,7 +63,7 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
     const rawConfig = await request(base, '/api/display-config', signal ? {signal} : {});
     signal?.throwIfAborted();
     if (androidApp && (!Number.isSafeInteger(rawConfig.rotation_revision) || !rawConfig.physical_width)) {
-      throw new Error('Update the frame firmware to the revision-aware app API, then reconnect.');
+      throw new Error('Update the frame software, then reconnect.');
     }
     const config = validateConfig(rawConfig);
     const images = await request(base, '/api/images', signal ? {signal} : {});
@@ -80,11 +83,8 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
     }
     state.config = config; state.images = images; state.connected = true;
     syncOrientation(); renderFrames();
-    el['frame-name'].textContent = state.frame.name;
-    el['frame-detail'].textContent = `Connected · ${config.width} × ${config.height}`;
-    el['connection-status'].textContent = 'Connected directly over your local WiFi.';
-    el.connection.classList.add('connected'); el.connection.open = false; el.forget.hidden = false;
-    el.dimensions.textContent = `${config.width} × ${config.height}`;
+    el['connection-status'].textContent = '';
+    el.connection.open = false; el.forget.hidden = false;
     renderGallery(selectPhoto);
     const previous = savedJob();
     if (androidApp && previous) {
@@ -98,9 +98,9 @@ export async function connectFrame({base: setupBase, signal, expected, automatic
     return true;
   } catch (error) {
     state.connected = false;
-    el['connection-status'].textContent = (androidApp || navigator.onLine) ? error.message : 'You’re offline. Keep editing your draft; reconnect to send it.';
-    el['frame-detail'].textContent = navigator.onLine ? 'Not connected' : 'Offline · Draft saved on this phone';
-    el.connection.classList.remove('connected'); el.connection.open = true;
+    if (androidApp || navigator.onLine) el['connection-status'].textContent = error.message;
+    else markOffline();
+    el.connection.open = true;
     if (state.job) showJobUnavailable(error, state.job);
     if (setupBase && !automatic) throw error;
     return false;
@@ -139,9 +139,7 @@ export async function connectOnline() {
 export function markOffline() {
   state.connected = false;
   resetSlideshow();
-  el.connection.classList.remove('connected');
-  el['frame-detail'].textContent = 'Offline · Draft saved on this phone';
-  el['connection-status'].textContent = 'You’re offline. Keep editing your draft; reconnect to send it.';
+  el['connection-status'].textContent = 'You’re offline. Reconnect to WiFi to reach your frame.';
   controls();
 }
 
@@ -157,7 +155,7 @@ export async function selectFrame() {
     state.frame = frame; state.connected = false; state.images = [];
     resetGallery(); resetSlideshow();
     state.config = frame.config || savedPreviewConfig(); el.address.value = frame.base;
-    el['frame-name'].textContent = frame.name; el.forget.hidden = false;
+    el.forget.hidden = false;
     renderGallery(selectPhoto); syncOrientation();
   } catch (error) {
     el['connection-status'].textContent = error.message;
@@ -175,11 +173,12 @@ export async function findNearbyFrames() {
     state.discovered = await discoverFrames(state.discovery);
     for (const frame of state.discovered) {
       const button = document.createElement('button'); button.type = 'button';
-      button.textContent = `${frame.name} · ${frame.id.slice(-6)}`;
+      const duplicate = state.discovered.some(other => other !== frame && other.name === frame.name);
+      button.textContent = duplicate ? `${frame.name} · ${frame.id.slice(-6)}` : frame.name;
       button.addEventListener('click', () => connectFrame({base:frame.base, expected:frame}).catch(error => {el['connection-status'].textContent = error.message;}));
       el['nearby-frames'].append(button);
     }
-    el['connection-status'].textContent = state.discovered.length ? 'Choose a frame to connect.' : 'No frames found. Check power and use the same WiFi. If discovery is blocked, enter its address or use Bluetooth setup.';
+    el['connection-status'].textContent = state.discovered.length ? 'Choose a frame to connect.' : 'No frames found. Check power and WiFi, or enter the frame address.';
   } catch (error) {el['connection-status'].textContent = error.message;}
   finally {end(state, 'discover'); controls();}
 }
@@ -195,9 +194,8 @@ export async function forgetFrame() {
     try { localStorage.removeItem('sparkle-frame'); } catch { /* Storage can be disabled. */ }
     state.frame = null; state.config = androidApp ? savedPreviewConfig() : null; state.connected = false;
     state.images = []; state.processor?.abort(); ++state.generation; state.processing = false; state.prepared = null;
-    el.connection.open = true; el.connection.classList.remove('connected'); el.forget.hidden = true;
-    el['frame-name'].textContent = 'Your frame'; el['frame-detail'].textContent = 'Connect once. Keep it close.';
-    el['connection-status'].textContent = 'Frame forgotten. Your draft is still on this phone.';
+    el.connection.open = true; el.forget.hidden = true;
+    el['connection-status'].textContent = state.draft ? 'Frame forgotten. You can still edit this photo.' : 'Frame forgotten.';
     resetGallery(); resetSlideshow();
     renderFrames(); renderGallery(selectPhoto);
     if (androidApp) prepare();

@@ -35,12 +35,7 @@ for (const id of ['saturation', 'brightness', 'contrast']) el[id].addEventListen
 el.send.addEventListener('click', () => storeCurrentPhoto(true));
 el.save.addEventListener('click', () => storeCurrentPhoto(false));
 el['save-copy'].addEventListener('click', () => storeCurrentPhoto(false, {copy:true}));
-el['settings-tab'].addEventListener('click', () => {
-  showView('settings');
-  // Opening Settings from the bottom of a long gallery should reveal the first card.
-  window.scrollTo(0, 0);
-  void refreshSlideshow();
-});
+el['settings-tab'].addEventListener('click', () => {showView('settings'); void refreshSlideshow();});
 el['refresh-slideshow'].addEventListener('click', () => {
   el['slideshow-message'].textContent = '';
   void refreshSlideshow();
@@ -63,13 +58,14 @@ el['slideshow-custom'].addEventListener('submit', event => {
 });
 for (const id of ['slideshow-all', 'slideshow-by-tag']) el[id].addEventListener('change', chooseSource);
 el['slideshow-tags'].addEventListener('change', chooseSlideshowTags);
-el['slideshow-gallery'].addEventListener('click', () => {
+function browsePhotos() {
   state.galleryTag = '';
   renderTags();
   showView('gallery');
-  window.scrollTo(0, 0);
   el['gallery-tab'].focus({preventScroll:true});
-});
+}
+el['slideshow-gallery'].addEventListener('click', browsePhotos);
+el['pick-saved'].addEventListener('click', browsePhotos);
 el.favorite.addEventListener('click', toggleEditedFavorite);
 el['tag-form'].addEventListener('submit', event => {event.preventDefault(); addTags();});
 el['tag-list'].addEventListener('click', event => {const button = event.target.closest('button'); if (button) removeTag(button);});
@@ -95,12 +91,16 @@ el['photo-stage'].addEventListener('drop', async event => {
 });
 el.delete.addEventListener('click', () => {
   if (el.delete.disabled) return;
-  el['delete-name'].textContent = state.draft.name; el['delete-dialog'].showModal();
+  el['delete-name'].textContent = el.preview.hidden ? state.draft.name : el['draft-name'].textContent;
+  el['delete-preview'].hidden = el.preview.hidden;
+  if (!el.preview.hidden) el['delete-preview'].src = state.beforeUrl;
+  el['delete-dialog'].showModal();
 });
 el['cancel-delete'].addEventListener('click', () => el['delete-dialog'].close());
 el['confirm-delete'].addEventListener('click', async () => {el['delete-dialog'].close(); await deleteCurrentPhoto();});
 el['retry-status'].addEventListener('click', () => androidApp ? reconnect() : state.job ? pollJob() : connectFrame());
 el['refresh-gallery'].addEventListener('click', () => refreshGallery().catch(error => {el['gallery-status'].textContent = error.message;}));
+el.home.addEventListener('click', () => showView('editor'));
 el['choose-tab'].addEventListener('click', () => showView('editor'));
 el['gallery-tab'].addEventListener('click', () => showView('gallery'));
 el.forget.addEventListener('click', forgetFrame);
@@ -121,13 +121,13 @@ async function start() {
     try {await restoreRegistry();}
     catch (error) {el['connection-status'].textContent = error.message;}
     document.body.classList.add('native-shell');
+    el['manual-address'].open = false;
     el.photo.multiple = false;
     el.connection.hidden = false;
     el['preview-profile'].hidden = false;
     state.config = savedPreviewConfig();
     el['preview-model'].value = state.config.model;
     el['preview-layout'].value = state.config.rotation_degrees === 90 ? 'portrait' : 'landscape';
-    el.dimensions.textContent = `${state.config.width} × ${state.config.height}`;
     const [{watchNativeApp}, {setupDialog}, {registerPlugin}] = await Promise.all([
       import('./services/native-app.js'), import('./ui/setup.js'), import('@capacitor/core'),
     ]);
@@ -180,12 +180,8 @@ async function start() {
       el.address.value = base;
       if (remembered.config) state.config = validateConfig(remembered.config);
       state.frame = {...remembered, base};
-      el['frame-name'].textContent = remembered.name || new URL(base).hostname;
       el.forget.hidden = false;
-      if (!navigator.onLine) {
-        el['frame-detail'].textContent = 'Offline · Draft saved on this phone';
-        el['connection-status'].textContent = 'You’re offline. Keep editing your draft; reconnect to send it.';
-      }
+      if (!navigator.onLine) markOffline();
     } catch { /* Ignore malformed old settings. */ }
   }
   try {const draft = await readDraft(); if (draft?.blob) await useDraft(draft);} catch { /* Storage is optional. */ }

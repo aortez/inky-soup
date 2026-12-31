@@ -81,7 +81,7 @@ test('fresh Android app selects a distinct frame and opens editor only after API
   const bytes = await page.evaluate(() => Array.from(atob(window.bleWrites[0].data), c => c.charCodeAt(0)));
   expect(bytes.length).toBe(101);
   await page.locator('#setup-done').click(); await expect(page.locator('#setup-dialog')).not.toBeVisible();
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('é');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
@@ -121,7 +121,7 @@ test('cancelling API verification cannot remember or connect the abandoned frame
   await page.evaluate(() => {window.completeApi();});
   await expect(page.locator('#connect')).toBeEnabled();
   expect(await page.evaluate(() => localStorage.getItem('sparkle-frame'))).toBeNull();
-  await expect(page.locator('#frame-detail')).not.toContainText('Connected ·');
+  await expect(page.locator('#frame-detail')).not.toContainText('Connected frame');
   await page.evaluate(() => {window.bleMode = 'success';});
   await page.locator('#add-frame').click(); await select(page); await credentials(page);
   await expect(page.locator('#setup-done')).toBeVisible();
@@ -137,7 +137,7 @@ test('late Bluetooth disconnect cannot cancel the verified WiFi handoff', async 
     window.completeApi();
   });
   await expect(page.locator('#setup-done')).toBeVisible();
-  await expect(page.locator('#frame-detail')).toHaveText('Connected · 600 × 448');
+  await expect(page.locator('#frame-detail')).toHaveText('Connected frame · 5.7″');
 });
 
 test('cancelling setup during the durable registry commit leaves no saved frame', async ({page}) => {
@@ -162,6 +162,6 @@ test('cancelling setup during the durable registry commit leaves no saved frame'
   await expect(page.locator('#connect')).toBeEnabled();
   expect(await page.evaluate(() => localStorage.getItem('sparkle-frames-v1'))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('sparkle-frame'))).toBeNull();
-  await page.reload(); await expect(page.locator('#frame-name')).toHaveText('Your frame');
+  await page.reload(); await expect(page.locator('#frame-name')).toHaveText('Connect a frame');
   expect(await page.evaluate(() => window.apiCalls)).toEqual([]);
 });

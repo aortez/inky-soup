@@ -82,7 +82,7 @@ test('photo rotation survives upload, reload and later editing without replacing
   expect(f.photos[0].photo_rotation_degrees).toBe(90);
   await page.reload(); await expect(page.locator('#save')).toBeEnabled();
   await expect(page.locator('#photo_rotation_degrees')).toHaveValue('90');
-  await page.locator('#gallery-tab').click(); await page.getByRole('button',{name:f.photos[0].filename,exact:true}).click();
+  await page.locator('#gallery-tab').click(); await page.getByRole('button',{name:'Photo 1',exact:true}).click();
   await expect(page.locator('#photo_rotation_degrees')).toHaveValue('90');
   await page.locator('#photo_rotation_degrees').selectOption('270');
   await expect(page.locator('#save')).toBeEnabled(); await page.locator('#save').click();
